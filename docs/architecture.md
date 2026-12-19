@@ -14,6 +14,7 @@
 | 舰体尺寸、地板、家具、可摆放范围 | [尺寸表](../core/src/main/resources/dev/starship/core/design/daylight.properties)、[DaylightSpec](../core/src/main/java/dev/starship/core/design/DaylightSpec.java) 与 [DeckPlan](../core/src/main/java/dev/starship/core/design/DeckPlan.java) | 模型包围盒、舱门、通道、旧版存档格子 |
 | 驾驶权、乘员状态与每刻执行顺序 | [ShipSimulation](../core/src/main/java/dev/starship/core/simulation/ShipSimulation.java) | 满员换位、离舰、重新加载与多舰隔离 |
 | 舱内行走和装修 | [Walker](../core/src/main/java/dev/starship/core/interior/Walker.java) 与 [Interior](../core/src/main/java/dev/starship/core/interior/Interior.java) | 乘员占位、跳跃净空、中央过道与编辑冷却 |
+| 移动空间的点位变换（独立验证） | [MovingSpace](../moving-space/README.md) 与 [SpaceMotion](../moving-space/src/main/java/dev/starship/space/motion/SpaceMotion.java) | 原地转向、平移、跨越 ±180°、远离转轴时的误差 |
 | 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
 | 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
 | 网络与同步 | [ShipProtocol](../src/main/java/dev/starship/network/ShipProtocol.java) 与 [ShipTracker](../src/main/java/dev/starship/ship/ShipTracker.java) | 旧协议、带宽、恶意或过期输入、后来加入的观察者 |
@@ -22,7 +23,7 @@
 
 ## 依赖方向
 
-下图的箭头表示代码依赖。交付时把核心、游戏接入和客户端合为一个模组 JAR。
+下图的箭头表示代码依赖。Alpha.7 将核心、巡航、游戏接入和客户端合为一个模组 JAR。G0-0.2 新增的 MovingSpace 单独构建，暂未进入模组 JAR。
 
 ```mermaid
 flowchart TD
@@ -46,10 +47,12 @@ flowchart TD
     E --> J
     F --> J
     J --> K["core.geometry 局部坐标"]
+    M["moving-space 移动空间"] --> K
 ```
 
 - `:core` 是独立 Gradle 子项目。生产代码只依赖 JDK，构建检查编译和运行时依赖。飞行和舱内互不引用，在 `ShipSimulation` 汇合。核心只接受值对象及小范围查询函数，不持有 `Level`、`Player`、注册表、NBT 或渲染对象。
 - `:cruise` 是另一个独立子项目，只使用 JDK 和 `:core` 的几何类型。核心不引用巡航。主项目在注册舰型时提供巡航推进参数，省略该参数的舰型保留常规驾驶。架构测试约束这条依赖方向。
+- `:moving-space` 使用 `:core` 的 `Point` 和 `Pose`。每一步由调用方提供运动前后已经确认的位姿。模块计算固定在平台上的点如何随动。接触判定、玩家输入和客户端同步留给后续接入层。
 - 根项目 `src/main` 负责对接 Minecraft 与 NeoForge。世界查询、输入处理、存档和同步各有入口。命令与网络调用同一个实体接口，业务规则留在核心。
 - `src/client` 单独编译，仅在物理客户端注册事件。实体两端共用的位姿插值不引用客户端类。主代码不链接渲染器、按键或专用客户端 API。
 - `src/smoke` 只在显式启用 `-Psmoke` 时进入开发客户端。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
@@ -99,7 +102,7 @@ flowchart TD
 
 | 变更 | 最小验证 |
 | --- | --- |
-| 纯规则 | `.\gradlew.bat :core:check :cruise:check`，为新增规则补正常、边界和失败用例 |
+| 纯规则 | `.\gradlew.bat :core:check :cruise:check :moving-space:check`，为新增规则补正常、边界和失败用例 |
 | 任何交付版本 | `.\gradlew.bat build`，包括核心测试、主项目测试、依赖与产物检查、实机测试代码编译 |
 | 驾驶、舱内、渲染、实体生命周期、网络或存档 | 再执行 `.\gradlew.bat -Psmoke runClient`，查看 `build/smoke/result.txt` 及截图 |
 | 联机行为 | 额外用专用服务器与两个客户端验证驾驶权争用、中途加入、断线和重连 |

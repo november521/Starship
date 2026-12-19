@@ -12,4 +12,4 @@ pluginManagement {
     }
 }
 rootProject.name = 'starship'
-include 'core', 'cruise'
+include 'core', 'cruise', 'moving-space'

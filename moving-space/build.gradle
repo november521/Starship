@@ -1,0 +1,9 @@
+plugins { id 'java-library' }
+apply from: rootProject.file('gradle/java.gradle')
+
+// Pose and Point are part of the public API. The game adapter stays in the root project.
+dependencies {
+    api project(':core')
+}
+
+test { useJUnitPlatform() }
