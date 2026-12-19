@@ -16,6 +16,9 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.BackupConfirmScreen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -32,7 +35,11 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryUtil;
 
 /** Opt-in integration test. Operates only the fresh level created by this test. */
 @EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
@@ -47,10 +54,57 @@ public final class ClientSmoke {
     private static UUID vessel;
     private static int arrivalWait;
 
-    private static void shot(Minecraft mc, String name) throws IOException {
-        try (var image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+    private static String pendingShot;
+
+    static void shot(Minecraft mc, String name) throws IOException {
+        if (!System.getProperty("starship.g0", "").isEmpty()) {
+            pendingShot = name;
+            return;
+        }
+        capture(mc, name);
+    }
+
+    @SubscribeEvent public static void afterRender(RenderFrameEvent.Post event) throws IOException {
+        if (pendingShot != null) {
+            capture(Minecraft.getInstance(), pendingShot);
+            pendingShot = null;
+        }
+    }
+
+    private static void capture(Minecraft mc, String name) throws IOException {
+        var target = mc.getMainRenderTarget();
+        try (var image = Screenshot.takeScreenshot(target)) {
+            if (blank(image)) {
+                // Some drivers return an empty texture read when two development windows overlap.
+                // Read the actual color attachment instead and restore OpenGL state immediately.
+                int previous = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+                var pixels = MemoryUtil.memAllocInt(target.width * target.height);
+                try {
+                    GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
+                    GL11.glReadPixels(0, 0, target.width, target.height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    for (int y = 0; y < target.height; y++) {
+                        for (int x = 0; x < target.width; x++) {
+                            image.setPixelRGBA(x, target.height - 1 - y, pixels.get(y * target.width + x) | 0xff000000);
+                        }
+                    }
+                } finally {
+                    GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
+                    MemoryUtil.memFree(pixels);
+                }
+                if (blank(image)) {
+                    System.out.println("No visible frame for " + name);
+                    return;
+                }
+            }
             image.writeToFile(Path.of(name + ".png"));
         }
+    }
+
+    private static boolean blank(com.mojang.blaze3d.platform.NativeImage image) {
+        for (int y = 0; y < image.getHeight(); y += 37)
+            for (int x = 0; x < image.getWidth(); x += 37)
+                if ((image.getPixelRGBA(x, y) & 0xffffff) != 0) return false;
+        return true;
     }
 
     private static void check(boolean condition, String message) {
@@ -188,20 +242,66 @@ public final class ClientSmoke {
                         .value().createWorldDimensions(), mc.screen);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void after(ClientTickEvent.Post event) throws IOException {
         if (!Boolean.getBoolean("starship.smoke")) return;
         var mc = Minecraft.getInstance();
-        check(++elapsed < 3400, "timed out " + mc.screen);
+        boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
+        if ("observer".equals(System.getProperty("starship.g0"))) {
+            PairSmoke.observer(mc);
+            return;
+        }
+        check(++elapsed < (cabinTest ? 48000 : 3400), "timed out " + mc.screen);
         if (testWorld == null && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+            if ("reload".equals(System.getProperty("starship.g0"))) {
+                testWorld = CabinSmoke.reopen(mc);
+                return;
+            }
             createWorld(mc);
             return;
         }
         var p = mc.player;
-        if (testWorld == null || p == null || mc.level == null || mc.getOverlay() != null || mc.screen != null) return;
+        if ("reload".equals(System.getProperty("starship.g0")) && testWorld != null && p == null) {
+            check(elapsed < 1500, "test reload timed out on " + mc.screen);
+            if (elapsed % 100 == 0) System.out.println("G0 reload screen " + mc.screen);
+            // Only the fresh, named fixture in build/smoke. Exercise vanilla's non-destructive backup path.
+            if (mc.screen instanceof BackupConfirmScreen prompt && testWorld.matches("FlightTest-[0-9]+")
+                    && prompt.getTitle().getString().equals(Component.translatable("selectWorld.backupQuestion.experimental").getString())) {
+                String backup = Component.translatable("selectWorld.backupJoinConfirmButton").getString();
+                for (var child : prompt.children()) {
+                    if (child instanceof Button button && button.active && button.getMessage().getString().equals(backup)) {
+                        System.out.println("G0 backing up test fixture before reload " + testWorld);
+                        button.onPress();
+                        return;
+                    }
+                }
+            }
+        }
+        if (testWorld == null || p == null || mc.level == null || mc.getOverlay() != null
+                || (mc.screen != null && !(cabinTest && mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen))) return;
         var server = mc.getSingleplayerServer();
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
+        if (cabinTest) {
+            if ("edges".equals(System.getProperty("starship.g0"))) {
+                EdgeSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("host".equals(System.getProperty("starship.g0"))) {
+                PairSmoke.host(mc);
+                return;
+            }
+            if ("reload".equals(System.getProperty("starship.g0"))) {
+                CabinSmoke.restored(mc, ++tick);
+                return;
+            }
+            if ("profile".equals(System.getProperty("starship.g0"))) {
+                ProfileSmoke.step(mc, ++tick);
+                return;
+            }
+            CabinSmoke.step(mc, ++tick);
+            return;
+        }
         if (ModelReview.enabled()) {
             ModelReview.step(mc, ++tick);
             return;
@@ -223,7 +323,10 @@ public final class ClientSmoke {
                 p.onUpdateAbilities();
                 p.connection.sendCommand("tp @s 0 -51 0 0 0");
             }
-            case 70 -> p.connection.sendCommand("starship spawn");
+            case 70 -> {
+                Samples.begin();
+                p.connection.sendCommand("starship spawn");
+            }
             case 90 -> {
                 var found = mc.level.getEntitiesOfClass(ShipEntity.class, p.getBoundingBox().inflate(64));
                 check(found.size() == 1, "spawn " + found.size());
@@ -456,6 +559,7 @@ public final class ClientSmoke {
                 p.connection.sendCommand("tp @s 20410 125 -1972 -146 18");
             }
             case 1345 -> {
+                Samples.finish(mc, "legacy-two-ship-tour");
                 if (SchematicSmoke.available()) shot(mc, "gungnir-schematic");
                 Files.writeString(Path.of("result.txt"), "PASS spawn, render, board, edit, pilot, flight, turn, "
                         + "ascent, cabin, NBT, spawn checks, unknown version, walk, cruise cancel, blocked approach, "

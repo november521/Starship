@@ -69,7 +69,7 @@ public final class ShipSpace {
         return withinWorld(ship, toBox(bounds));
     }
 
-    private boolean withinWorld(Entity ship, AABB bounds) {
+    public static boolean withinWorld(Entity ship, AABB bounds) {
         var level = ship.level();
         var border = level.getWorldBorder();
         return bounds.minY >= level.getMinBuildHeight() && bounds.maxY < level.getMaxBuildHeight()
@@ -86,7 +86,7 @@ public final class ShipSpace {
         return clear(ship, worldBounds(pose));
     }
 
-    private boolean clear(Entity ship, AABB bounds) {
+    public static boolean clear(Entity ship, AABB bounds) {
         var level = ship.level();
         if (!withinWorld(ship, bounds)) return false;
 

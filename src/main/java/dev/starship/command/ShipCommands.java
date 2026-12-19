@@ -32,6 +32,7 @@ public final class ShipCommands {
                 .then(Commands.literal("pilot").executes(ctx -> board(ctx.getSource(), Role.PILOT)))
                 .then(Commands.literal("cabin").executes(ctx -> board(ctx.getSource(), Role.PASSENGER)))
                 .then(CruiseCommands.tree())
+                .then(CabinCommands.tree())
                 .then(Commands.literal("remove").executes(ctx -> remove(ctx.getSource()))));
     }
 
@@ -71,6 +72,7 @@ public final class ShipCommands {
 
     private static int board(CommandSourceStack source, Role role) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
+        if (dev.starship.cabin.CabinEntity.current(player) != null) return fail(source, "starship.g0.failed");
         if (!ShipAccess.operate(player)) return fail(source, "starship.creative");
         ShipEntity ship = nearest(player);
         if (ship == null) return fail(source, "starship.missing");

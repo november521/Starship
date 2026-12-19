@@ -23,6 +23,11 @@ class DistributionTest {
     @Test void jarIncludesAllProductionLayersAndNoTestOrBundledLibraryClasses() throws IOException {
         try (var jar = new JarFile(System.getProperty("starship.jar"))) {
             for (String path : Set.of("dev/starship/Starship.class", "dev/starship/ship/ShipEntity.class",
+                    "dev/starship/space/motion/SpaceMotion.class", "dev/starship/space/cabin/Deck.class",
+                    "dev/starship/cabin/CabinEntity.class", "dev/starship/client/CabinRenderer.class",
+                    "data/starship/dimension/workshop.json", "dev/starship/cruise/TransferRoster.class",
+                    "dev/starship/cabin/mixin/FurnaceAccess.class", "dev/starship/client/mixin/CabinMovement.class",
+                    "starship.cabin.mixins.json", "starship.client.mixins.json",
                     "dev/starship/cruise/Voyage.class", "dev/starship/navigation/CruiseController.class",
                     "dev/starship/platform/ArrivalTickets.class", "dev/starship/client/CruiseHud.class",
                     "dev/starship/network/CruiseProtocol.class", "dev/starship/command/CruiseCommands.class",
@@ -34,12 +39,14 @@ class DistributionTest {
                 assertNotNull(jar.getJarEntry(path), path);
             }
             jar.stream().map(entry -> entry.getName()).forEach(name -> {
-                assertFalse(name.contains("/smoke/") || name.endsWith("Test.class")
+                assertFalse(name.contains("/smoke/") || name.contains("/ProfileFleet") || name.endsWith("Test.class")
                         || name.endsWith(".jar") || name.endsWith(".java")
                         || (name.endsWith(".class") && !name.startsWith("dev/starship/")), name);
             });
             String metadata = read(jar, "META-INF/neoforge.mods.toml");
             assertTrue(metadata.contains("modId=\"starship\""));
+            assertTrue(metadata.contains("starship.client.mixins.json"));
+            assertTrue(metadata.contains("starship.cabin.mixins.json"));
             assertTrue(metadata.contains("白昼号"));
             assertTrue(metadata.contains("version=\"" + System.getProperty("starship.version") + "\""));
             assertFalse(metadata.contains("${"));

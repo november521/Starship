@@ -6,6 +6,8 @@ plugins {
 apply from: 'gradle/java.gradle'
 evaluationDependsOn(':core')
 evaluationDependsOn(':cruise')
+evaluationDependsOn(':moving-space')
+def space = project(':moving-space').sourceSets.main
 def engine = project(':core').sourceSets.main
 def cruise = project(':cruise').sourceSets.main
 
@@ -29,6 +31,7 @@ dependencies {
     // Ship core in the same mod container in both IDE runs and release builds.
     implementation engine.output
     implementation cruise.output
+    implementation space.output
     testImplementation sourceSets.client.output
     testImplementation "com.tngtech.archunit:archunit:${archunit_version}"
 }
@@ -46,6 +49,7 @@ neoForge {
         starship {
             sourceSet engine
             sourceSet cruise
+            sourceSet space
             sourceSet sourceSets.main
             sourceSet sourceSets.client
         }
@@ -64,6 +68,7 @@ jar {
     from('LICENSE') { into 'META-INF' }
     from engine.output
     from cruise.output
+    from space.output
     from sourceSets.client.output
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
@@ -92,4 +97,42 @@ tasks.named('wrapper') {
 
 if (providers.gradleProperty('smoke').isPresent()) {
     apply from: 'gradle/smoke.gradle'
+}
+
+if (providers.gradleProperty('serverSmoke').isPresent()) {
+    def profile = providers.gradleProperty('serverSmoke').get() == 'profile'
+    def probe = layout.buildDirectory.dir(profile ? 'server-profile' : 'server-smoke')
+    neoForge.mods.starship.sourceSet(sourceSets.smoke)
+    neoForge.runs.server {
+        gameDirectory = probe
+        systemProperty 'starship.serverSmoke', 'true'
+        systemProperty 'starship.serverProfile', profile.toString()
+    }
+    tasks.named('runServer') {
+        dependsOn 'smokeClasses'
+        doFirst {
+            File dir = probe.get().asFile
+            dir.mkdirs()
+            new File(dir, 'server.properties').text = '''server-ip=127.0.0.1
+server-port=0
+online-mode=true
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","lakes":false,"features":false}
+level-seed=7
+level-name=g0-test-only
+view-distance=10
+simulation-distance=5
+gamemode=creative
+difficulty=peaceful
+generate-structures=false
+enable-query=false
+enable-rcon=false
+'''
+            new File(dir, 'result.txt').text = 'RUNNING'
+        }
+        doLast {
+            if (!new File(probe.get().asFile, 'result.txt').text.startsWith('PASS '))
+                throw new GradleException('Dedicated test did not reach completion. See the server log.')
+        }
+    }
 }

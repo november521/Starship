@@ -33,6 +33,7 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void register(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(Starship.CABIN.get(), CabinRenderer::new);
         event.registerEntityRenderer(Starship.DAYLIGHT.get(), ctx -> new ShipRenderer(ctx, "daylight"));
         event.registerEntityRenderer(Starship.GUNGNIR.get(), ctx -> new ShipRenderer(ctx, "gungnir"));
     }

@@ -8,7 +8,7 @@ dependencies {
 
 test {
     useJUnitPlatform()
-    // This artifact is not yet part of the game JAR scanned by the root tests.
+    // Scan this smaller artifact independently of the assembled game JAR.
     def artifact = tasks.jar.archiveFile
     inputs.file(artifact)
     systemProperty 'starship.space.jar', artifact.get().asFile

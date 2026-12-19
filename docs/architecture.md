@@ -1,6 +1,6 @@
 # 星舰架构与开发约定
 
-**适用范围**　星舰 0.1.0-alpha.7，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+**适用范围**　星舰 0.1.0-alpha.8，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
 
 一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
 
@@ -14,7 +14,8 @@
 | 舰体尺寸、地板、家具、可摆放范围 | [尺寸表](../core/src/main/resources/dev/starship/core/design/daylight.properties)、[DaylightSpec](../core/src/main/java/dev/starship/core/design/DaylightSpec.java) 与 [DeckPlan](../core/src/main/java/dev/starship/core/design/DeckPlan.java) | 模型包围盒、舱门、通道、旧版存档格子 |
 | 驾驶权、乘员状态与每刻执行顺序 | [ShipSimulation](../core/src/main/java/dev/starship/core/simulation/ShipSimulation.java) | 满员换位、离舰、重新加载与多舰隔离 |
 | 舱内行走和装修 | [Walker](../core/src/main/java/dev/starship/core/interior/Walker.java) 与 [Interior](../core/src/main/java/dev/starship/core/interior/Interior.java) | 乘员占位、跳跃净空、中央过道与编辑冷却 |
-| 移动空间的点位变换（独立验证） | [MovingSpace](../moving-space/README.md) 与 [SpaceMotion](../moving-space/src/main/java/dev/starship/space/motion/SpaceMotion.java) | 原地转向、平移、跨越 ±180°、远离转轴时的误差 |
+| G0 随动、支撑和建造 | [MovingSpace](../moving-space/README.md) 与 [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) | 在舱与支撑分离、视线、半砖、旧包、转向与断线 |
+| G0 机器和转移 | [Workshop](../src/main/java/dev/starship/cabin/Workshop.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) 与 [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java) | 库存唯一性、会话关停、区块释放、名单冻结、只提交一次 |
 | 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
 | 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
 | 网络与同步 | [ShipProtocol](../src/main/java/dev/starship/network/ShipProtocol.java) 与 [ShipTracker](../src/main/java/dev/starship/ship/ShipTracker.java) | 旧协议、带宽、恶意或过期输入、后来加入的观察者 |
@@ -23,7 +24,7 @@
 
 ## 依赖方向
 
-下图的箭头表示代码依赖。Alpha.7 将核心、巡航、游戏接入和客户端合为一个模组 JAR。MovingSpace 单独构建与检查，暂未进入模组 JAR。
+下图的箭头表示代码依赖。Alpha.8 将核心、定点远航、移动空间、游戏接入和客户端合为一个模组 JAR。MovingSpace 仍可单独构建与检查。
 
 ```mermaid
 flowchart TD
@@ -48,11 +49,16 @@ flowchart TD
     F --> J
     J --> K["core.geometry 局部坐标"]
     M["moving-space 移动空间"] --> K
+    A --> R["cabin 试验舱"]
+    R --> M
+    R --> V
+    R --> E
+    D --> R
 ```
 
 - `:core` 是独立 Gradle 子项目。生产代码只依赖 JDK，构建检查编译和运行时依赖。飞行和舱内互不引用，在 `ShipSimulation` 汇合。核心只接受值对象及小范围查询函数，不持有 `Level`、`Player`、注册表、NBT 或渲染对象。
 - `:cruise` 是另一个独立子项目，只使用 JDK 和 `:core` 的几何类型。核心不引用巡航。主项目在注册舰型时提供巡航推进参数，省略该参数的舰型保留常规驾驶。架构测试约束这条依赖方向。
-- `:moving-space` 使用 `:core` 的 `Point` 和 `Pose`。每一步由调用方提供运动前后已经确认的位姿。模块计算固定在平台上的点如何随动。接触判定、玩家输入和客户端同步留给后续接入层。
+- `:moving-space` 使用 `:core` 的 `Point`、`Pose`、`Cell` 和 `Box`。模块计算随动、脚下支撑、走跳、命中格和脚本航线。游戏接入层处理权限、实际玩家、菜单、世界碰撞与同步。两个 Mixin 分别读取原版熔炉进度和在本地登舱期间切换位置发送方式。服务端保留原版移动包校验。
 - 根项目 `src/main` 负责对接 Minecraft 与 NeoForge。世界查询、输入处理、存档和同步各有入口。命令与网络调用同一个实体接口，业务规则留在核心。
 - `src/client` 单独编译，仅在物理客户端注册事件。实体两端共用的位姿插值不引用客户端类。主代码不链接渲染器、按键或专用客户端 API。
 - `src/smoke` 只在显式启用 `-Psmoke` 时进入开发客户端。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
@@ -60,7 +66,7 @@ flowchart TD
 ### 从编译到打包的检查
 
 - [核心几何接口](../core/build.gradle)只导出 `dev.starship.core.geometry` 里的类供 `:cruise` 和 `:moving-space` 编译。这样可以拦截编译时会被内联的跨层常量。[verifyCoreOnly](../gradle/core-only.gradle) 独立核对两个模块的生产编译和运行时类路径，禁止它们互相依赖或引入整个核心、游戏接入层与第三方库。
-- [SpaceArchitectureTest](../moving-space/src/test/java/dev/starship/space/SpaceArchitectureTest.java) 核对核心几何接口和移动空间 JAR 的全部类。除自身与 `java.*` 外，只允许引用 `Point` 和 `Pose`。检查还覆盖错放的类、嵌套 JAR 和一级子包之间的循环依赖。
+- [SpaceArchitectureTest](../moving-space/src/test/java/dev/starship/space/SpaceArchitectureTest.java) 核对核心几何接口和移动空间 JAR 的全部类。除自身与 `java.*` 外，只允许引用上述四个几何类型。检查还覆盖错放的类、嵌套 JAR 和一级子包之间的循环依赖。
 - [ArchitectureTest](../src/test/java/dev/starship/ArchitectureTest.java) 检查模组 JAR 的依赖方向、包循环和客户端引用。[DistributionTest](../src/test/java/dev/starship/DistributionTest.java) 核对主要类、模型、模组版本和中英文本，拦截误打包的测试类与第三方库。反射和实际加载环境仍需要实机验证。
 
 ## 一次操纵如何生效

@@ -12,7 +12,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 试飞
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.7.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.8.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+
+**G0 移动试验舱**　在新建的超平坦创造测试世界输入 `/starship g0 spawn`。用 `/starship g0 line` 试飞，用 `/starship g0 rig` 安装设备。进入试验舱后直接用 WASD 和空格走跳。详见[试玩、原理与验收记录](docs/g0-acceptance.md)。以下两艘旧舰保留原来的驾驶和客舱模式。
 
 > 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。多人专服与光影兼容性仍待验证。
 

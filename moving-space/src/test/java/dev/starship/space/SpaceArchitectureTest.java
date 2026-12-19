@@ -3,6 +3,8 @@ package dev.starship.space;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import dev.starship.core.geometry.Point;
+import dev.starship.core.geometry.Box;
+import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Pose;
 import dev.starship.space.motion.SpaceMotion;
 import java.io.IOException;
@@ -41,10 +43,12 @@ class SpaceArchitectureTest {
         classes().should().resideInAPackage("dev.starship.space..").check(space);
     }
 
-    @Test void onlyPointAndPoseCrossTheCoreBoundary() {
+    @Test void onlyGeometryValuesCrossTheCoreBoundary() {
         classes().should().onlyDependOnClassesThat(
                 resideInAnyPackage("java..", "dev.starship.space..")
                         .or(equivalentTo(Point.class))
+                        .or(equivalentTo(Box.class))
+                        .or(equivalentTo(Cell.class))
                         .or(equivalentTo(Pose.class)))
                 .check(space);
     }

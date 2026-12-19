@@ -1,11 +1,16 @@
 // Opt-in client integration test. Never add these classes to the main source set.
-def smokeDir = layout.buildDirectory.dir('smoke')
+def scenario = providers.gradleProperty('g0').getOrElse('')
+def smokeDir = layout.buildDirectory.dir(scenario in ['profile', 'observer', 'host'] ? "smoke-${scenario}" : 'smoke')
+if (scenario == 'reload' && providers.gradleProperty('replay').isPresent())
+    smokeDir = layout.buildDirectory.dir('smoke-replay')
 def reviewName = providers.gradleProperty('modelViews').getOrElse('')
 if (reviewName && !(reviewName ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException('Invalid modelViews name')
 neoForge.mods.starship.sourceSet(sourceSets.smoke)
 neoForge.runs.client {
     gameDirectory = smokeDir
     systemProperty 'starship.smoke', 'true'
+    systemProperty 'starship.g0', providers.gradleProperty('g0').getOrElse('')
+    if (scenario == 'observer') programArguments.addAll('--username', 'G0Observer')
     systemProperty 'starship.modelViews', reviewName
     systemProperty 'starship.fullHull', providers.gradleProperty('fullHull').getOrElse('false')
     if (reviewName) {
@@ -33,6 +38,7 @@ soundCategory_master:0.0
 '''
         }
         new File(dir,'result.txt').text = 'RUNNING'
+        if (scenario == 'host') new File(dir, 'pair.txt').text = 'WAIT'
     }
     doLast {
         if (!new File(smokeDir.get().asFile,'result.txt').text.startsWith('PASS '))
