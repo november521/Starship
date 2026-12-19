@@ -69,6 +69,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 | --- | --- |
 | [core](core/src/main/java/dev/starship/core) | 独立 Java 21 核心，定义舰型、飞行、舱内空间、乘员和固定步长模拟 |
 | [cruise](cruise/src/main/java/dev/starship/cruise) | 独立 Java 21 巡航模块，定义推进参数、航程阶段和区块范围，仅引用核心几何类型 |
+| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块，验证甲板上固定点随舰移动的计算。当前尚未接入游戏 |
 | [src/main](src/main/java/dev/starship) | NeoForge 注册、实体、世界查询、指令、网络、权限和存档 |
 | [src/client](src/client/java/dev/starship/client) | 按键、模型解析和绘制，独立编译 |
 | [core/src/test](core/src/test/java/dev/starship/core) 与 [src/test](src/test/java/dev/starship) | 规则、存档、网络、架构和交付包检查 |
@@ -99,7 +100,8 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 | 任务 | 用途 |
 | --- | --- |
-| `.\gradlew.bat :core:check :cruise:check` | 测试核心、巡航模块和核心依赖约束，`checkFlight` 可运行两个模块的单元测试 |
+| `.\gradlew.bat checkFlight` | 检查核心、巡航与移动空间三个 Java 模块的测试和依赖边界，无需启动游戏 |
+| `.\gradlew.bat :moving-space:check` | 单独运行移动空间的随动测试、编译与运行时依赖检查、独立 JAR 架构测试 |
 | `.\gradlew.bat build` | 编译全部源集，运行核心与平台测试，检查实际 JAR。模组产物位于 `build/libs` |
 | `.\gradlew.bat runClient` | 启动普通开发客户端 |
 | `.\gradlew.bat -Psmoke runClient` | 在 `build/smoke` 创建独立客户端和新的超平坦世界，发包模拟驾驶及装修，截图并退出。通过时 `result.txt` 以 `PASS` 开头 |

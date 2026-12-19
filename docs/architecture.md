@@ -23,7 +23,7 @@
 
 ## 依赖方向
 
-下图的箭头表示代码依赖。Alpha.7 将核心、巡航、游戏接入和客户端合为一个模组 JAR。G0-0.2 新增的 MovingSpace 单独构建，暂未进入模组 JAR。
+下图的箭头表示代码依赖。Alpha.7 将核心、巡航、游戏接入和客户端合为一个模组 JAR。MovingSpace 单独构建与检查，暂未进入模组 JAR。
 
 ```mermaid
 flowchart TD
@@ -57,7 +57,11 @@ flowchart TD
 - `src/client` 单独编译，仅在物理客户端注册事件。实体两端共用的位姿插值不引用客户端类。主代码不链接渲染器、按键或专用客户端 API。
 - `src/smoke` 只在显式启用 `-Psmoke` 时进入开发客户端。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
 
-[ArchitectureTest](../src/test/java/dev/starship/ArchitectureTest.java) 检查产物字节码的依赖方向、包循环和客户端引用。[DistributionTest](../src/test/java/dev/starship/DistributionTest.java) 核对主要类、模型、模组版本和中英文本，拦截误打包的测试类与第三方库。反射和实际加载环境仍需要实机验证。
+### 从编译到打包的检查
+
+- [核心几何接口](../core/build.gradle)只导出 `dev.starship.core.geometry` 里的类供 `:cruise` 和 `:moving-space` 编译。这样可以拦截编译时会被内联的跨层常量。[verifyCoreOnly](../gradle/core-only.gradle) 独立核对两个模块的生产编译和运行时类路径，禁止它们互相依赖或引入整个核心、游戏接入层与第三方库。
+- [SpaceArchitectureTest](../moving-space/src/test/java/dev/starship/space/SpaceArchitectureTest.java) 核对核心几何接口和移动空间 JAR 的全部类。除自身与 `java.*` 外，只允许引用 `Point` 和 `Pose`。检查还覆盖错放的类、嵌套 JAR 和一级子包之间的循环依赖。
+- [ArchitectureTest](../src/test/java/dev/starship/ArchitectureTest.java) 检查模组 JAR 的依赖方向、包循环和客户端引用。[DistributionTest](../src/test/java/dev/starship/DistributionTest.java) 核对主要类、模型、模组版本和中英文本，拦截误打包的测试类与第三方库。反射和实际加载环境仍需要实机验证。
 
 ## 一次操纵如何生效
 
@@ -102,7 +106,7 @@ flowchart TD
 
 | 变更 | 最小验证 |
 | --- | --- |
-| 纯规则 | `.\gradlew.bat :core:check :cruise:check :moving-space:check`，为新增规则补正常、边界和失败用例 |
+| 纯规则 | `.\gradlew.bat checkFlight`，运行三个 Java 模块的检查。为新增规则补正常、边界和失败用例 |
 | 任何交付版本 | `.\gradlew.bat build`，包括核心测试、主项目测试、依赖与产物检查、实机测试代码编译 |
 | 驾驶、舱内、渲染、实体生命周期、网络或存档 | 再执行 `.\gradlew.bat -Psmoke runClient`，查看 `build/smoke/result.txt` 及截图 |
 | 联机行为 | 额外用专用服务器与两个客户端验证驾驶权争用、中途加入、断线和重连 |

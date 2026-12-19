@@ -1,8 +1,5 @@
 plugins { id 'java-library' }
 apply from: rootProject.file('gradle/java.gradle')
-
-dependencies {
-    api project(':core')
-}
+apply from: rootProject.file('gradle/core-only.gradle')
 
 test { useJUnitPlatform() }

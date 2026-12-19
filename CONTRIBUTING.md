@@ -6,13 +6,13 @@
 
 1. 安装 JDK 21，克隆仓库，在根目录运行 `./gradlew build`。Windows PowerShell 使用 `.\gradlew.bat`。
 2. 从默认分支创建工作分支。保持一个拉取请求解决一个独立问题。
-3. 查看[架构与开发约定](docs/architecture.md)。常规飞行、舱内与乘员规则放入 `core`，高速巡航规则放入 `cruise`，Minecraft 世界访问放在游戏接入层，客户端类放进 `src/client`。
+3. 查看[架构与开发约定](docs/architecture.md)。常规飞行、舱内与乘员规则放入 `core`，高速航行规则放入 `cruise`，移动空间的坐标变换放入 `moving-space`。Minecraft 世界访问放在游戏接入层，客户端类放进 `src/client`。
 4. 修改后补充回归用例，运行下表中的检查。在拉取请求中说明复现步骤、改变的行为和验证结果。
 
 | 改动 | 验证 |
 | --- | --- |
 | 所有改动 | `./gradlew build --warning-mode fail` |
-| 飞行、巡航、舱内、权限 | 先运行 `./gradlew :core:check :cruise:check`，再用 `./gradlew -Psmoke runClient` 复测真实客户端 |
+| 飞行、巡航、移动空间、舱内、权限 | 先运行 `./gradlew checkFlight`，再用 `./gradlew -Psmoke runClient` 复测真实客户端 |
 | 存档、协议 | 增加旧版样本、新旧互读或明确拒绝场景的测试，说明升级影响 |
 | 模型、渲染 | 按[模型说明](Daylight/README.md)重新烘焙，附上实机截图并核对舱门、过道与外壳边界 |
 

@@ -1,9 +1,15 @@
 plugins { id 'java-library' }
 apply from: rootProject.file('gradle/java.gradle')
+apply from: rootProject.file('gradle/core-only.gradle')
 
-// Pose and Point are part of the public API. The game adapter stays in the root project.
 dependencies {
-    api project(':core')
+    testImplementation "com.tngtech.archunit:archunit:${archunit_version}"
 }
 
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    // This artifact is not yet part of the game JAR scanned by the root tests.
+    def artifact = tasks.jar.archiveFile
+    inputs.file(artifact)
+    systemProperty 'starship.space.jar', artifact.get().asFile
+}
