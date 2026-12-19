@@ -1,0 +1,32 @@
+// Opt-in client integration test. Never add these classes to the main source set.
+def smokeDir = layout.buildDirectory.dir('smoke')
+neoForge.mods.starship.sourceSet(sourceSets.smoke)
+neoForge.runs.client {
+    gameDirectory = smokeDir
+    systemProperty 'starship.smoke', 'true'
+    programArguments.addAll('--width', '1280', '--height', '720')
+}
+tasks.named('runClient') {
+    dependsOn 'smokeClasses'
+    doFirst {
+        File dir = smokeDir.get().asFile
+        dir.mkdirs()
+        File options = new File(dir, 'options.txt')
+        if (!options.exists()) {
+            options.text = '''onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+maxFps:45
+enableVsync:false
+tutorialStep:none
+soundCategory_master:0.0
+'''
+        }
+        new File(dir,'result.txt').text = 'RUNNING'
+    }
+    doLast {
+        if (!new File(smokeDir.get().asFile,'result.txt').text.startsWith('PASS '))
+            throw new GradleException('Client exited before completing the flight test')
+    }
+}

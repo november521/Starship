@@ -1,0 +1,21 @@
+name: 功能建议
+description: 提出一个具体的星舰玩法或开发改进
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: 想解决什么问题
+      description: 可以用一次具体的驾驶、建造或联机经历说明。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 期望的操作与结果
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 可能的影响
+      description: 可以补充性能、旧世界兼容、多人同步等注意事项。

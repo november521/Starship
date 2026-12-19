@@ -1,0 +1,104 @@
+# 星舰架构与开发约定
+
+**适用范围**　白昼号 0.1.0-alpha.5，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+
+一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
+
+## 从哪里改起
+
+| 要改的功能 | 主要位置 | 改动时一起检查 |
+| --- | --- | --- |
+| 推进器、制动、转向 | [Flight](../core/src/main/java/dev/starship/core/flight/Flight.java) 与 [FlightLimits](../core/src/main/java/dev/starship/core/design/FlightLimits.java) | 速度上限、失去输入、碰撞拒绝与航向跨界 |
+| 巡航速度、航程和到站条件 | [CruiseDrive](../cruise/src/main/java/dev/starship/cruise/CruiseDrive.java)、[Voyage](../cruise/src/main/java/dev/starship/cruise/Voyage.java)、[CruiseController](../src/main/java/dev/starship/navigation/CruiseController.java) | 高度、世界边界、转移前后取消语义、客户端确认 |
+| 目标区块与调度额度 | [ChunkArea](../cruise/src/main/java/dev/starship/cruise/ChunkArea.java)、[ArrivalTickets](../src/main/java/dev/starship/platform/ArrivalTickets.java) | 旋转后的舱门与舰体、负坐标、邻舰、票据生命周期 |
+| 舰体尺寸、地板、家具、可摆放范围 | [尺寸表](../core/src/main/resources/dev/starship/core/design/daylight.properties)、[DaylightSpec](../core/src/main/java/dev/starship/core/design/DaylightSpec.java) 与 [DeckPlan](../core/src/main/java/dev/starship/core/design/DeckPlan.java) | 模型包围盒、舱门、通道、旧版存档格子 |
+| 驾驶权、乘员状态与每刻执行顺序 | [ShipSimulation](../core/src/main/java/dev/starship/core/simulation/ShipSimulation.java) | 满员换位、离舰、重新加载与多舰隔离 |
+| 舱内行走和装修 | [Walker](../core/src/main/java/dev/starship/core/interior/Walker.java) 与 [Interior](../core/src/main/java/dev/starship/core/interior/Interior.java) | 乘员占位、跳跃净空、中央过道与编辑冷却 |
+| 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
+| 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
+| 网络与同步 | [ShipProtocol](../src/main/java/dev/starship/network/ShipProtocol.java) 与 [ShipTracker](../src/main/java/dev/starship/ship/ShipTracker.java) | 旧协议、带宽、恶意或过期输入、后来加入的观察者 |
+| 存档 | [ShipSave](../src/main/java/dev/starship/storage/ShipSave.java) 与 [DecorCodec](../src/main/java/dev/starship/storage/DecorCodec.java) | 旧版样本、未知字段、损坏项和无损回写 |
+| 输入、网格、渲染 | [client 源集](../src/client/java/dev/starship/client) | 资源重载、透光部件、舱门、专用服务端类隔离 |
+
+## 依赖方向
+
+下图的箭头表示代码依赖。交付时把核心、游戏接入和客户端合为一个模组 JAR。
+
+```mermaid
+flowchart TD
+    A["Starship 注册入口"] --> B["command · network"]
+    A --> C["ship 实体与同步"]
+    D["client 输入与渲染"] --> B
+    D --> C
+    B --> C
+    C --> E["platform 世界和权限"]
+    C --> F["storage 存档和编码"]
+    C --> G["core.simulation 每舰状态"]
+    C --> N["navigation 巡航接入"]
+    N --> E
+    N --> V["cruise 航程和区块范围"]
+    E --> V
+    V --> K
+    G --> H["core.flight 飞行"]
+    G --> I["core.interior 舱内"]
+    H --> J["core.design 舰型与布局"]
+    I --> J
+    E --> J
+    F --> J
+    J --> K["core.geometry 局部坐标"]
+```
+
+- `:core` 是独立 Gradle 子项目。生产代码只依赖 JDK，构建检查编译和运行时依赖。飞行和舱内互不引用，在 `ShipSimulation` 汇合。核心只接受值对象及小范围查询函数，不持有 `Level`、`Player`、注册表、NBT 或渲染对象。
+- `:cruise` 是另一个独立子项目，只使用 JDK 和 `:core` 的几何类型。核心不引用巡航。主项目在注册舰型时提供巡航推进参数，省略该参数的舰型保留常规驾驶。架构测试约束这条依赖方向。
+- 根项目 `src/main` 负责对接 Minecraft 与 NeoForge。世界查询、输入处理、存档和同步各有入口。命令与网络调用同一个实体接口，业务规则留在核心。
+- `src/client` 单独编译，仅在物理客户端注册事件。实体两端共用的位姿插值不引用客户端类。主代码不链接渲染器、按键或专用客户端 API。
+- `src/smoke` 只在显式启用 `-Psmoke` 时进入开发客户端。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
+
+[ArchitectureTest](../src/test/java/dev/starship/ArchitectureTest.java) 检查产物字节码的依赖方向、包循环和客户端引用。[DistributionTest](../src/test/java/dev/starship/DistributionTest.java) 核对主要类、模型、模组版本和中英文本，拦截误打包的测试类与第三方库。反射和实际加载环境仍需要实机验证。
+
+## 一次操纵如何生效
+
+1. 客户端发送按键位。状态改变立即发送，非零输入每 4 刻续发一次。服务器不接受客户端指定的舰船、速度、方块 ID 或目标格。
+2. NeoForge 在主线程处理消息，从发送者实际载具取舰，再检查存活、创造模式、权限和角色。乘客装修时才向服务端查询视线。两次编辑至少间隔 3 刻。
+3. 每艘舰在服务端独立推进。按 20 刻每秒计算，最后一次输入过去超过 10 刻后按松键处理。所有乘员以同一个起始航向移动，再计算舰体候选位姿。驾驶员离舰、失权或转入客舱时立即停车。
+4. 常规飞行由 `ShipSpace` 检查起止包围盒的并集，为旋转圆弧增加余量。先判断高度、边界和邻近区块是否已加载，再查询地形碰撞。被拒绝时保留原位姿并清空速度。巡航期间停止常规推力，只调用 `tickCabin` 推进舱内移动，舰体由到站流程统一转移。
+5. Minecraft 实体保存全局位姿。乘员发生变化时才发布局部坐标，装修成功或加载时才发布整份装修表。客户端从只读快照绘制，不逐刻解析模型，也不通过渲染包围盒决定能否生成。
+
+运行时的乘员编号、按键、编辑冷却、驾驶权、速度和插值目标不进入模组存档。重新加载后从停泊状态开始。原版可能自行恢复骑乘关系，恢复骑乘不授予驾驶权。
+
+## 坐标、存档与协议
+
+**局部坐标**　1 格为 1 米，角度用度。航向 0 时 +Z 指向舰首，+X 指向左舷，+Y 向上。正航向转向世界 −X。玩家位置以脚底为准。装修格 `Cell` 的 X 是中心，Y 和 Z 为下边界，Y 相对甲板。坐标变换统一使用 `Pose` 与 `Cell.bounds`。模型烘焙负责 Blender 轴向转换。
+
+**整格主舱**　[甲板图](daylight-grid.svg)和 Blender 源模型都从同一份尺寸表读取列数、纵向边界、窗洞与桌位。主舱的 X 边界为 ±3.5，Z 区间为 [−13, 11)，甲板 Y = 0，顶棚 Y = 3。中间一格与舱门前的横向通道保留通行。游戏使用四个长 3 格、宽 1 格、高 2 格的包围盒表示成组的桌椅。净空检查、家具模型和舷窗边角由 Blender 射线检查及 Java 测试共同覆盖。客户端与服务端应使用相同的模型和布局版本。
+
+| 约定 | 当前值 | 修改原则 |
+| --- | --- | --- |
+| 实体标识 | `starship:daylight` | 发布后保持稳定，重命名需要迁移 |
+| 存档格式 | 整数 `StarshipFormat = 1`，`Decor` 为复合标签 | 每个键为局部 `BlockPos.asLong()` 的十进制字符串，值为完整方块注册名。缺少版本号按旧格式尝试读取 |
+| 上行协议 | 版本 `1`，`starship:input` 和 `starship:edit` | 前者一个字节，低七位按前、后、左、右、升、降、制动排列。后者一个布尔值表示放置或移除 |
+| 巡航回执 | 新增必需通道 `starship:cruise_ready`，版本 `1` | 仅含 16 字节航次 UUID。服务端按实际骑乘关系和当前航次校验。航点由驾驶指令选择，回执没有定位权限 |
+| 实体同步 | 顺序为 `PILOT`、`DECK`、`BLOCKS`、`CRUISE` | 驾驶员运行时 ID、乘员甲板偏移、装修表、临时航程快照。后者在阶段变化和飞行期间每 5 刻更新。两端需要相同版本 |
+| 二进制网格 | `DLT1`，GZIP 压缩 | 读取时验证部件数、标记、顶点、索引和尾部，模型尺寸变化同时检查甲板和外壳 |
+
+**保存失败时保护已有数据**　遇到未知版本、未识别的 `Starship*` 字段、标签类型错误或无效装修项，保留原始的 `Starship*` 与 `Decor` 字段，禁止通过本模组装修或移除该舰。只有版本可读时才显示已验证的格子。保护范围不包括原版命令、其他模组或直接修改存档。新增持久化字段沿用 `Starship` 前缀，格式变化先加旧数据测试，再写迁移。网络版本和存档版本分别维护。
+
+## 扩展时的取舍
+
+- **高速航行**　[巡航模块与验证](high-speed-flight.md)说明已实现的阶段、区块申请、超时、取消、同步和当前限制，并保留 Project MACH 调研记录。
+- **推进器升级**　使用对应的 `FlightLimits`，飞行求解无需访问仓库、乘员和装饰。已有测试用另一套推进参数和容量创建了不同规格的舰。
+- **新增舰型**　创建独立 `ShipSpec`，注册新的实体 ID 和模型渲染器，扩展生成命令的舰型选择。复核附近舰锚点搜索余量、跟踪距离、转向后的扫掠范围和舱门位置。现有生成检查以白昼号的尺寸为基准。
+- **新增互动设备**　先确定设备状态归属、服务端操作校验、保存格式和同步频率。当前装修只接受惰性方块。箱子、机器、红石、光照更新都需要独立行为，不能仅靠扩大白名单获得。
+- **更大舱室**　目前移动只查询脚下附近的格子，装修编辑仍复制整张小表，选取目标会遍历已装修格子。扩大范围前分别量取服务器每刻耗时、每次编辑数据量和客户端绘制耗时，再决定是否引入空间索引、增量同步或网格缓存。
+
+## 合入前验证
+
+| 变更 | 最小验证 |
+| --- | --- |
+| 纯规则 | `.\gradlew.bat :core:check :cruise:check`，为新增规则补正常、边界和失败用例 |
+| 任何交付版本 | `.\gradlew.bat build`，包括核心测试、主项目测试、依赖与产物检查、实机测试代码编译 |
+| 驾驶、舱内、渲染、实体生命周期、网络或存档 | 再执行 `.\gradlew.bat -Psmoke runClient`，查看 `build/smoke/result.txt` 及截图 |
+| 联机行为 | 额外用专用服务器与两个客户端验证驾驶权争用、中途加入、断线和重连 |
+| 存档升级 | 用旧世界的副本测试升级、保存、退出与重进，核对装修和位置 |
+
+Windows 和 Linux 的 [CI 配置](../.github/workflows/build.yml) 运行无界面的 `build`，不启动游戏、不发布。实机测试在独立目录创建新世界，使用数据包模拟操纵，无法代替多人、真实键鼠、光影和长时间性能测试。

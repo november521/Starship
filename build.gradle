@@ -1,0 +1,95 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+apply from: 'gradle/java.gradle'
+evaluationDependsOn(':core')
+evaluationDependsOn(':cruise')
+def engine = project(':core').sourceSets.main
+def cruise = project(':cruise').sourceSets.main
+
+// Treat game, client, and smoke code as distinct compiler inputs even in the IDE.
+sourceSets {
+    client {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+    smoke {
+        compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+        runtimeClasspath += sourceSets.client.runtimeClasspath
+    }
+    test {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+dependencies {
+    // Ship core in the same mod container in both IDE runs and release builds.
+    implementation engine.output
+    implementation cruise.output
+    testImplementation sourceSets.client.output
+    testImplementation 'com.tngtech.archunit:archunit:1.4.1'
+}
+
+neoForge {
+    version = neo_version
+    runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+    mods {
+        starship {
+            sourceSet engine
+            sourceSet cruise
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+processResources {
+    def releaseVersion = project.version.toString()
+    inputs.property 'version', releaseVersion
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand(version: releaseVersion)
+    }
+}
+
+jar {
+    from('LICENSE') { into 'META-INF' }
+    from engine.output
+    from cruise.output
+    from sourceSets.client.output
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+
+test {
+    useJUnitPlatform()
+    dependsOn jar
+    def artifact = tasks.jar.archiveFile
+    inputs.file(artifact)
+    inputs.file('LICENSE')
+    systemProperty 'starship.license', layout.projectDirectory.file('LICENSE').asFile
+    systemProperty 'starship.jar', artifact.get().asFile
+    systemProperty 'starship.version', project.version.toString()
+}
+
+check.dependsOn ':core:check', ':cruise:check', 'smokeClasses'
+tasks.register('checkFlight') {
+    group = 'verification'
+    description = 'Run the complete headless simulation test suite.'
+    dependsOn ':core:test', ':cruise:test'
+}
+tasks.named('wrapper') {
+    distributionType = Wrapper.DistributionType.BIN
+    distributionSha256Sum = '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f'
+}
+
+if (providers.gradleProperty('smoke').isPresent()) {
+    apply from: 'gradle/smoke.gradle'
+}

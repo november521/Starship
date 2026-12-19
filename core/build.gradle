@@ -1,0 +1,19 @@
+plugins { id 'java-library' }
+apply from: rootProject.file('gradle/java.gradle')
+
+test { useJUnitPlatform() }
+
+// Keep the production engine runnable with the JDK alone.
+def verifyCoreIsolation = tasks.register('verifyCoreIsolation') {
+    group = 'verification'
+    description = 'Reject third-party compile and runtime dependencies in the simulation.'
+    def dependencies = files(sourceSets.main.compileClasspath, configurations.runtimeClasspath)
+    inputs.files(dependencies)
+    doLast {
+        if (!dependencies.empty) {
+            throw new GradleException("Move dependencies to the platform adapter or test scope: ${dependencies.files}")
+        }
+    }
+}
+
+check.dependsOn verifyCoreIsolation
