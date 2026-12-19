@@ -1,6 +1,7 @@
 package dev.starship.storage;
 
 import dev.starship.core.design.DaylightSpec;
+import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.geometry.Cell;
 import java.util.Map;
 import net.minecraft.nbt.CompoundTag;
@@ -14,6 +15,31 @@ class ShipSaveTest {
     private static final String SHELF = "minecraft:bookshelf";
     private static final Map<Cell, String> EXPECTED = Map.of(new Cell(1, 0, -10), SHELF);
     private final ShipSave save = new ShipSave();
+
+    @Test void fourDeckOffsetsRoundTripAndTheOriginalBridgeStaysReadable() {
+        var spec = GungnirSpec.INSTANCE;
+        var old = Map.of(new Cell(1, 0, -14), SHELF);
+        var tag = new CompoundTag();
+        save.write(tag, old);
+        assertEquals(old, save.read(tag, spec));
+        assertFalse(save.readOnly());
+        var cells = new java.util.HashMap<Cell, String>();
+        for (int x = -4; x <= 4; x++) {
+            for (int y = -19; y <= 1; y++) {
+                for (int z = -35; z <= 15; z++) {
+                    Cell cell = new Cell(x, y, z);
+                    if (spec.accepts(cell)) cells.put(cell, SHELF);
+                }
+            }
+        }
+        assertEquals(410, cells.size());
+        save.write(tag, cells);
+        assertEquals(1, tag.getInt("StarshipFormat"));
+        assertEquals(cells, save.read(tag, spec));
+        assertFalse(save.readOnly());
+        assertTrue(DecorCodec.decode(tag.getCompound("Decor"), DaylightSpec.INSTANCE)
+                .keySet().stream().noneMatch(c -> c.y() < 0));
+    }
 
     private static CompoundTag fixture() {
         var tag = new CompoundTag();

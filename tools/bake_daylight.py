@@ -4,10 +4,14 @@ import json
 import math
 from pathlib import Path
 import struct
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'src/main/resources/assets/starship/models/daylight.bin.gz'
-source = (ROOT / 'Daylight/Daylight.glb').read_bytes()
+model = sys.argv[1] if len(sys.argv) > 1 else 'Daylight'
+if model != 'Daylight':
+    raise SystemExit('The multi-deck mesh needs Blender. Run blender -b --factory-startup -P Gungnir/flightmesh.py')
+OUT = ROOT / f'src/main/resources/assets/starship/models/{model.lower()}.bin.gz'
+source = (ROOT / model / f'{model}.glb').read_bytes()
 magic, version, length, js, chunk = struct.unpack_from('<4sIII4s', source)
 assert (magic, version, length, chunk) == (b'glTF', 2, len(source), b'JSON')
 doc = json.loads(source[20:20+js])

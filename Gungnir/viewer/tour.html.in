@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>冈格尼尔级 · 3D 巡览</title>
+<style>@@STYLE@@</style>
+</head>
+<body>
+<header>
+  <div id="signature"><svg viewBox="0 0 44 32" fill="currentColor" aria-hidden="true"><path d="M1 21L16 6h7L8 21zm11 0L27 6h7L19 21zm11 0L38 6h6L29 21z"/><path d="M1 25h26v2H1z" opacity=".45"/></svg>
+  <div>冈格尼尔级<small>GUNGNIR  /  GN 01</small></div></div>
+  <nav id="decks" aria-label="选择甲板"></nav>
+  <div class="tools">
+    <button id="help" title="操作说明（H）" aria-label="操作说明">?</button>
+    <button id="full" title="切换全屏（F）" aria-label="切换全屏"><svg viewBox="0 0 24 24"><path d="M3 10V3h7m4 0h7v7M3 14v7h7m4 0h7v-7"/></svg></button>
+  </div>
+</header>
+<main id="scene">
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <canvas id="screen" tabindex="0" aria-label="冈格尼尔级实时三维模型"></canvas>
+  <div id="status" role="status">正在展开舰体模型…</div>
+  <div class="caption">
+    <span id="number">EX / 01</span>
+    <h1 id="title">全舰</h1>
+    <p id="description"></p>
+  </div>
+  <div id="size"></div>
+  <div id="modes">
+    <button id="plan" hidden>剖视</button>
+    <button id="grid" hidden>格位</button>
+    <button id="pause" aria-pressed="false" title="播放或暂停光学效果（空格）">暂停</button>
+    <button id="reset" title="复位（R）">复位</button>
+  </div>
+  <div id="legend" hidden><i></i> 装修区 <b></b> 升降台</div>
+  <div id="info"></div>
+</main>
+<footer>
+  <button id="prev" class="next" aria-label="上个视角" title="上个视角（←）"><svg viewBox="0 0 24 24"><path d="M13 4l-8 8 8 8M5 12h16"/></svg></button>
+  <nav id="poses" aria-label="切换机位"></nav>
+  <button id="next" class="next" aria-label="下个视角" title="下个视角（→）"><svg viewBox="0 0 24 24"><path d="M11 4l8 8-8 8m8-8H3"/></svg></button>
+</footer>
+<dialog id="guide">
+  <form method="dialog">
+    <button class="close" aria-label="关闭">×</button>
+    <p class="eyebrow">GUNGNIR　 /　 MODEL TOUR</p>
+    <h2>巡览操作</h2>
+    <dl>
+      <dt>拖动 · 滚轮</dt><dd>转动整舰或环顾舱室，滚轮和双指捏合可以缩放。</dd>
+      <dt>右键拖动</dt><dd>外景和剖视模式下平移模型，双击复位。</dd>
+      <dt>W A S D</dt><dd>进入舱内后沿甲板移动，固定家具会挡住去路。</dd>
+      <dt>0 – 4</dt><dd>切换整舰和四层甲板，方向键 ← → 切换机位。</dd>
+      <dt>P　G</dt><dd>切换甲板剖视或格位。青色格位可以装修，黄色圆圈标记升降台。</dd>
+      <dt>空格　R　F</dt><dd>暂停或继续动画，复位视角，切换全屏。</dd>
+    </dl>
+    <p class="muted">这是离线模型预览。着色与游戏光照有差异，舱内移动用于看模型。请在模组内驾驶和放置方块。</p>
+  </form>
+</dialog>
+<script>
+const MODEL={quads:@@QUADS@@,decks:@@DECKS@@,mesh:"@@MESH@@",atlas:"data:image/png;base64,@@ATLAS@@"};
+</script>
+<script>@@SCRIPT@@</script>
+</body>
+</html>

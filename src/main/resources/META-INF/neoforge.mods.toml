@@ -5,8 +5,8 @@ license="MIT"
 [[mods]]
 modId="starship"
 version="${version}"
-displayName="Starship · 白昼号"
-description='''A rigid exploration ship with a walkable cabin. Experimental build.'''
+displayName="Starship · 白昼号与冈格尼尔级"
+description='''Pilot Daylight or Gungnir, walk aboard and decorate the cabin. Experimental build.'''
 
 [[dependencies.starship]]
 modId="neoforge"

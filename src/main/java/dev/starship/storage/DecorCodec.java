@@ -32,7 +32,7 @@ public final class DecorCodec {
             if (!Long.toString(packed).equals(key)) continue;
             BlockPos pos = BlockPos.of(packed);
             var cell = new Cell(pos.getX(), pos.getY(), pos.getZ());
-            if (spec.deck().accepts(cell)) blocks.put(cell, id);
+            if (spec.accepts(cell)) blocks.put(cell, id);
         }
         return Map.copyOf(blocks);
     }

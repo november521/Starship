@@ -4,6 +4,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 
@@ -63,16 +64,26 @@ record ShipMesh(List<Part> solid, List<Part> glass) {
     }
 
     private static int[] quads(DataInputStream in, int vertices, int count) throws IOException {
-        // Vanilla entity render types expect four vertices. Repeat the last corner of each triangle.
+        // Vanilla draws a quad as ABC + CDA. Blender often emits ABC + ACD.
+        // Fuse only these exact index pairs, preserving winding, UV seams and normals.
         int[] out = new int[count / 3 * 4];
-        for (int i = 0; i < out.length; i += 4) {
+        int used = 0;
+        boolean previousTriangle = false;
+        for (int i = 0; i < count; i += 3) {
             for (int j = 0; j < 3; j++) {
                 int index = in.readUnsignedShort();
                 if (index >= vertices) throw new IOException("Invalid vertex reference");
-                out[i + j] = index * STRIDE;
+                out[used + j] = index * STRIDE;
             }
-            out[i + 3] = out[i + 2];
+            if (previousTriangle && out[used - 4] == out[used] && out[used - 2] == out[used + 1]) {
+                out[used - 1] = out[used + 2];
+                previousTriangle = false;
+            } else {
+                out[used + 3] = out[used + 2];
+                used += 4;
+                previousTriangle = true;
+            }
         }
-        return out;
+        return used == out.length ? out : Arrays.copyOf(out, used);
     }
 }

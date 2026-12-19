@@ -16,15 +16,19 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class ShipCommands {
     private static final int SEARCH_RADIUS = 64;
-    private final Supplier<EntityType<ShipEntity>> shipType;
+    private final Supplier<EntityType<ShipEntity>> daylight;
+    private final Supplier<EntityType<ShipEntity>> gungnir;
 
-    public ShipCommands(Supplier<EntityType<ShipEntity>> shipType) {
-        this.shipType = shipType;
+    public ShipCommands(Supplier<EntityType<ShipEntity>> daylight, Supplier<EntityType<ShipEntity>> gungnir) {
+        this.daylight = daylight;
+        this.gungnir = gungnir;
     }
 
     public void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("starship").requires(ShipAccess::commands)
-                .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource())))
+                .then(Commands.literal("spawn").executes(ctx -> spawn(ctx.getSource(), daylight.get()))
+                        .then(Commands.literal("daylight").executes(ctx -> spawn(ctx.getSource(), daylight.get())))
+                        .then(Commands.literal("gungnir").executes(ctx -> spawn(ctx.getSource(), gungnir.get()))))
                 .then(Commands.literal("pilot").executes(ctx -> board(ctx.getSource(), Role.PILOT)))
                 .then(Commands.literal("cabin").executes(ctx -> board(ctx.getSource(), Role.PASSENGER)))
                 .then(CruiseCommands.tree())
@@ -41,17 +45,21 @@ public final class ShipCommands {
         return 1;
     }
 
-    private int spawn(CommandSourceStack source) throws CommandSyntaxException {
+    private static int spawn(CommandSourceStack source, EntityType<ShipEntity> type) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         if (!ShipAccess.operate(player)) return fail(source, "starship.creative");
         var level = player.serverLevel();
-        ShipEntity ship = shipType.get().create(level);
+        ShipEntity ship = type.create(level);
         if (ship == null) return fail(source, "starship.create_failed");
-        var at = player.position().add(Vec3.directionFromRotation(0, player.getYRot()).scale(26));
-        ship.moveTo(at.x, player.getY() + 4, at.z, player.getYRot() + 90, 0);
+        var hull = ship.spec().hull();
+        double offset = Math.max(26, hull.maxX() + 24);
+        double rise = hull.minY() < -2 ? 4 - hull.minY() : 4;
+        var at = player.position().add(Vec3.directionFromRotation(0, player.getYRot()).scale(offset));
+        ship.moveTo(at.x, player.getY() + rise, at.z, player.getYRot() + 90, 0);
         if (!ship.canSpawn()) return fail(source, "starship.space");
         if (!level.addFreshEntity(ship)) return fail(source, "starship.create_failed");
-        return success(source, "starship.spawned");
+        source.sendSuccess(() -> Component.translatable("starship.spawned", type.getDescription()), false);
+        return 1;
     }
 
     private static ShipEntity nearest(ServerPlayer player) {
@@ -67,7 +75,8 @@ public final class ShipCommands {
         ShipEntity ship = nearest(player);
         if (ship == null) return fail(source, "starship.missing");
         if (!ship.board(player, role)) return fail(source, "starship.occupied");
-        return success(source, role == Role.PILOT ? "starship.pilot" : "starship.cabin");
+        if (role == Role.PILOT) return success(source, "starship.pilot");
+        return success(source, ship.spec().decks().size() > 1 ? "starship.cabin.lift" : "starship.cabin");
     }
 
     private static int remove(CommandSourceStack source) throws CommandSyntaxException {

@@ -1,32 +1,39 @@
 package dev.starship.platform;
 
 import dev.starship.core.design.DeckPlan;
+import dev.starship.core.design.ShipSpec;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** World queries are only made here, outside the pure fixed-step simulation. */
 public final class ShipSpace {
-    private final DeckPlan plan;
-    private final Box hull;
-    private final List<AABB> deck;
-    private final List<AABB> obstacles;
+    private record Floor(List<AABB> slab, List<AABB> fixtures) {
+        Floor(DeckPlan deck) {
+            this(List.of(toBox(deck.floorSlab())), deck.furniture().stream().map(ShipSpace::toBox).toList());
+        }
+    }
 
-    public ShipSpace(DeckPlan plan, Box hull) {
-        this.plan = plan;
-        this.hull = hull;
-        deck = List.of(toBox(plan.floorSlab()));
-        obstacles = plan.furniture().stream().map(ShipSpace::toBox).toList();
+    private final ShipSpec spec;
+    private final Box hull;
+    private final List<Floor> floors;
+
+    public ShipSpace(ShipSpec spec) {
+        this.spec = spec;
+        hull = spec.hull();
+        floors = spec.decks().stream().map(Floor::new).toList();
     }
 
     private static AABB toBox(Box b) {
@@ -40,7 +47,7 @@ public final class ShipSpace {
     /** Include the dismount position and four blocks of air below the hull at both ends. */
     public Box arrivalBounds(Pose pose) {
         Box b = hull.transformed(pose);
-        Box exit = DeckPlan.playerBox(pose.world(plan.exit()));
+        Box exit = DeckPlan.playerBox(pose.world(spec.deck().exit()));
         return new Box(Math.min(b.minX(), exit.minX()), Math.min(b.minY() - 4, exit.minY()),
                 Math.min(b.minZ(), exit.minZ()), Math.max(b.maxX(), exit.maxX()),
                 Math.max(b.maxY(), exit.maxY()), Math.max(b.maxZ(), exit.maxZ()));
@@ -84,35 +91,63 @@ public final class ShipSpace {
         if (!withinWorld(ship, bounds)) return false;
 
         // Vanilla may consult adjacent blocks with overhanging collision shapes.
-        for (int x = Mth.floor(bounds.minX - 1) >> 4; x <= Mth.floor(bounds.maxX + 1) >> 4; x++) {
-            for (int z = Mth.floor(bounds.minZ - 1) >> 4; z <= Mth.floor(bounds.maxZ + 1) >> 4; z++) {
-                if (!level.hasChunk(x, z) || level.getChunkSource().getChunkNow(x, z) == null) return false;
+        boolean empty = true;
+        int bottom = level.getSectionIndex(Mth.floor(bounds.minY - 1.000001));
+        int top = level.getSectionIndex(Mth.floor(bounds.maxY + 1.000001));
+        for (int x = Mth.floor(bounds.minX - 1.000001) >> 4; x <= Mth.floor(bounds.maxX + 1.000001) >> 4; x++) {
+            for (int z = Mth.floor(bounds.minZ - 1.000001) >> 4; z <= Mth.floor(bounds.maxZ + 1.000001) >> 4; z++) {
+                var chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null || !level.hasChunk(x, z)) return false;
+                // One air flag per 16³ section is sufficient high above the terrain.
+                for (int i = Math.max(0, bottom); empty && i <= top && i < chunk.getSections().length; i++) {
+                    empty = chunk.getSection(i).hasOnlyAir();
+                }
             }
         }
-        return !level.getBlockCollisions(ship, bounds).iterator().hasNext();
+        return empty || !level.getBlockCollisions(ship, bounds).iterator().hasNext();
     }
 
-    /** Server-side selection. The client sends neither the block ID nor a target coordinate. */
-    public Optional<Cell> pick(ServerPlayer player, float shipYaw, Point feet, Iterable<Cell> cells, boolean place) {
+    /** Shared geometry for the preview and the server's own selection. No target is sent over the network. */
+    public Optional<Cell> pick(Player player, float shipYaw, Point feet, Set<Cell> cells, boolean place) {
         Vec3 direction = Vec3.directionFromRotation(player.getXRot(), player.getYRot() - shipYaw);
         Vec3 start = new Vec3(feet.x(), feet.y() + player.getEyeHeight(), feet.z());
         Vec3 end = start.add(direction.scale(Math.min(5, player.blockInteractionRange())));
-        BlockHitResult hit = AABB.clip(deck, start, end, BlockPos.ZERO);
+        return pick(spec.levelAt(feet.y()), start, end, cells, place);
+    }
+
+    private record Target(Cell cell, BlockHitResult hit) {}
+
+    Optional<Cell> pick(int level, Vec3 start, Vec3 end, Set<Cell> cells, boolean place) {
+        if (level < 0 || level >= floors.size()) return Optional.empty();
+        var deck = spec.decks().get(level);
+        var floor = floors.get(level);
+        double origin = spec.deck().floor();
+        int firstRow = (int) (deck.floor() - origin);
+        BlockHitResult hit = AABB.clip(floor.slab(), start, end, BlockPos.ZERO);
         Cell target = null;
-        for (var cell : cells) {
-            var cube = toBox(cell.bounds(plan.floor()));
-            var candidate = AABB.clip(List.of(cube), start, end, BlockPos.ZERO);
-            if (candidate != null && (hit == null
-                    || candidate.getLocation().distanceToSqr(start) < hit.getLocation().distanceToSqr(start))) {
-                hit = candidate;
-                target = cell;
+        if (!cells.isEmpty()) {
+            // Traverse cells in ray order. Centre-aligned X and deck-relative Y
+            // become integer grid boundaries. The fixture test below is unchanged.
+            var found = BlockGetter.traverseBlocks(start.add(.5, -origin, 0), end.add(.5, -origin, 0), cells,
+                    (occupied, pos) -> {
+                        if (pos.getY() < firstRow || origin + pos.getY() >= deck.buildArea().maxY()) return null;
+                        var cell = new Cell(pos.getX(), pos.getY(), pos.getZ());
+                        if (!occupied.contains(cell)) return null;
+                        var box = toBox(cell.bounds(origin));
+                        var face = AABB.clip(List.of(box), start, end, BlockPos.ZERO);
+                        return face == null ? null : new Target(cell, face);
+                    }, ignored -> null);
+            if (found != null && (hit == null || found.hit().getLocation().distanceToSqr(start)
+                    < hit.getLocation().distanceToSqr(start))) {
+                hit = found.hit();
+                target = found.cell();
             }
         }
-        if (hit == null || AABB.clip(obstacles, start, hit.getLocation(), BlockPos.ZERO) != null) return Optional.empty();
+        if (hit == null || AABB.clip(floor.fixtures(), start, hit.getLocation(), BlockPos.ZERO) != null) return Optional.empty();
         if (!place) return Optional.ofNullable(target);
         if (target == null) {
             var point = hit.getLocation();
-            return Optional.of(new Cell(Mth.floor(point.x() + 0.5), 0, Mth.floor(point.z())));
+            return Optional.of(new Cell(Mth.floor(point.x() + 0.5), firstRow, Mth.floor(point.z())));
         }
         var face = hit.getDirection();
         return Optional.of(new Cell(target.x() + face.getStepX(), target.y() + face.getStepY(),

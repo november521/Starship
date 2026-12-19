@@ -19,46 +19,74 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
-final class DaylightRenderer extends EntityRenderer<ShipEntity> {
+final class ShipRenderer extends EntityRenderer<ShipEntity> {
     private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
-    private static final ResourceLocation MODEL = ResourceLocation.fromNamespaceAndPath(Starship.ID, "models/daylight.bin.gz");
+    private static final ResourceLocation ATLAS =
+            ResourceLocation.fromNamespaceAndPath(Starship.ID, "textures/entity/gungnir.png");
     private final ShipMesh mesh;
+    private final HullMesh hullMesh;
     private final BlockRenderDispatcher blocks;
+    private final DecorFaces decor = new DecorFaces();
 
-    DaylightRenderer(EntityRendererProvider.Context context) {
+    ShipRenderer(EntityRendererProvider.Context context, String name) {
         super(context);
+        var model = ResourceLocation.fromNamespaceAndPath(Starship.ID, "models/" + name + ".bin.gz");
         blocks = context.getBlockRenderDispatcher();
-        try (var raw = context.getResourceManager().open(MODEL)) {
-            mesh = ShipMesh.read(raw);
+        try (var raw = context.getResourceManager().open(model)) {
+            if (name.equals("gungnir")) {
+                hullMesh = HullMesh.read(raw);
+                mesh = null;
+            } else {
+                mesh = ShipMesh.read(raw);
+                hullMesh = null;
+            }
         } catch (IOException e) {
-            throw new UncheckedIOException("Cannot load " + MODEL, e);
+            throw new UncheckedIOException("Cannot load " + model, e);
         }
     }
 
-    @Override public ResourceLocation getTextureLocation(ShipEntity ship) { return WHITE; }
+    @Override public ResourceLocation getTextureLocation(ShipEntity ship) { return hullMesh == null ? WHITE : ATLAS; }
 
     @Override
     public void render(ShipEntity ship, float yaw, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
         stack.pushPose();
-        stack.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(partial, ship.yRotO, ship.getYRot())));
+        float facing = Mth.rotLerp(partial, ship.yRotO, ship.getYRot());
+        stack.mulPose(Axis.YP.rotationDegrees(-facing));
+        HullView view = hullMesh == null ? null : new HullView(ship, facing, partial);
         boolean parked = ship.parked();
-        var solid = buffers.getBuffer(RenderType.entityCutout(WHITE));
-        for (var part : mesh.solid()) draw(part, stack, solid, light, parked);
+        var solid = buffers.getBuffer(RenderType.entityCutout(getTextureLocation(ship)));
+        if (view != null) view.draw(hullMesh.solid(), stack.last(), solid, light);
+        else for (var part : mesh.solid()) draw(part, stack, solid, light, parked);
         if (CruiseSky.visible(ship)) {
-            CruiseSky.draw(stack.last(), buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE)), ship.tickCount + partial);
-        }
-
-        double floor = ship.spec().deck().floor();
-        for (var entry : ship.decorations().entrySet()) {
-            var bounds = entry.getKey().bounds(floor);
+            var hull = ship.spec().hull();
             stack.pushPose();
-            stack.translate(bounds.minX(), bounds.minY(), bounds.minZ());
-            blocks.renderSingleBlock(entry.getValue(), stack, buffers, light, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+            float radius = (float) Math.max(1, Math.max(hull.maxZ() / 19, hull.maxY() / 4.25));
+            stack.scale(radius, radius, radius);
+            CruiseSky.draw(stack.last(), buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE)), ship.tickCount + partial);
             stack.popPose();
         }
 
-        var window = buffers.getBuffer(RenderType.entityTranslucentCull(WHITE));
-        for (var part : mesh.glass()) draw(part, stack, window, light, parked);
+        double floor = ship.spec().deck().floor();
+        int cabinLight = view == null ? light : HullView.cabinLight(light);
+        var placed = ship.decorations();
+        if (!placed.isEmpty()) {
+            for (var part : decor.parts(ship, placed)) {
+                var cell = part.cell();
+                double bottom = floor + cell.y();
+                if (view != null && !view.decorationVisible(cell.x(), bottom, cell.z(), part.covered())) continue;
+                stack.pushPose();
+                stack.translate(cell.x() - .5, bottom, cell.z());
+                blocks.renderSingleBlock(part.state(), stack, buffers, cabinLight,
+                        OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+                stack.popPose();
+            }
+        }
+
+        var window = buffers.getBuffer(RenderType.entityTranslucentCull(getTextureLocation(ship)));
+        if (view != null) {
+            view.draw(hullMesh.glass(), stack.last(), window, light);
+            PlacementGuide.draw(ship, stack, window);
+        } else for (var part : mesh.glass()) draw(part, stack, window, light, parked);
         stack.popPose();
         super.render(ship, yaw, partial, stack, buffers, light);
     }

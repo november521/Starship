@@ -35,6 +35,7 @@ public final class ShipSimulation {
         int keys;
         long lastInput;
         long nextEdit;
+        boolean transferHeld;
 
         Rider(Point feet) {
             walker = new Walker(feet);
@@ -87,6 +88,7 @@ public final class ShipSimulation {
         var rider = crew.computeIfAbsent(id, ignored -> new Rider(position));
         rider.keys = 0;
         rider.walker = new Walker(position);
+        rider.transferHeld = false;
         crewRevision++;
         return true;
     }
@@ -123,13 +125,16 @@ public final class ShipSimulation {
         Rider rider = crew.get(id);
         if (rider == null || id == pilot || clock < rider.nextEdit) return Interior.Result.UNCHANGED;
         rider.nextEdit = clock + EDIT_INTERVAL;
-        return pick.apply(rider.walker.feet()).map(apply).orElse(Interior.Result.UNCHANGED);
+        Point feet = rider.walker.feet();
+        return pick.apply(feet).filter(cell -> spec.levelAt(spec.deck().floor() + cell.y()) == spec.levelAt(feet.y()))
+                .map(apply).orElse(Interior.Result.UNCHANGED);
     }
 
     private boolean occupied(Box box) {
         for (Rider rider : crew.values()) {
             Box body = DeckPlan.playerBox(rider.walker.feet());
-            if (box.intersects(new Box(body.minX(), spec.deck().floor(), body.minZ(),
+            double floor = spec.decks().get(spec.levelAt(body.minY())).floor();
+            if (box.intersects(new Box(body.minX(), floor, body.minZ(),
                     body.maxX(), body.maxY(), body.maxZ()))) return true;
         }
         return false;
@@ -150,8 +155,18 @@ public final class ShipSimulation {
             Rider rider = entry.getValue();
             int keys = rider.activeKeys(clock);
             double yaw = keys == 0 ? 0 : heading.applyAsDouble(id) - current.yaw();
-            Walker next = rider.walker.step(keys, yaw,
-                    spec.deck().floor(), interior);
+            int level = spec.levelAt(rider.walker.feet().y());
+            int direction = Keys.axis(keys, Keys.DOWN, Keys.UP);
+            int target = level + direction;
+            boolean vertical = (keys & (Keys.DOWN | Keys.UP)) != 0;
+            Walker next;
+            if (direction != 0 && !rider.transferHeld && target >= 0 && target < spec.decks().size()
+                    && spec.onLift(rider.walker.feet())) {
+                next = new Walker(spec.decks().get(target).entry(), 0, direction < 0);
+            } else {
+                next = rider.walker.step(keys, yaw, spec.decks().get(level).floor(), interior);
+            }
+            rider.transferHeld = vertical;
             if (!next.feet().equals(rider.walker.feet())) crewRevision++;
             rider.walker = next;
         }

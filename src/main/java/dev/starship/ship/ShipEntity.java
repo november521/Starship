@@ -1,6 +1,7 @@
 package dev.starship.ship;
 
 import dev.starship.core.controls.Keys;
+import dev.starship.core.design.DeckPlan;
 import dev.starship.core.design.ShipSpec;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
@@ -40,7 +41,8 @@ import net.minecraft.world.phys.Vec3;
 /** Minecraft lifecycle and authority boundary. Only the logical server advances the simulation. */
 public final class ShipEntity extends Entity {
     // Vanilla indexes ships by their small anchor. Include nearby anchors outside our hull.
-    private static final int NEIGHBOUR_SEARCH_MARGIN = 24;
+    // Gungnir's furthest corner is 61.73 blocks from its anchor. Allow a block per hull.
+    private static final int NEIGHBOUR_SEARCH_MARGIN = 64;
     private static final double SPAWN_CLEARANCE = 1;
     static final EntityDataAccessor<Integer> PILOT =
             SynchedEntityData.defineId(ShipEntity.class, EntityDataSerializers.INT);
@@ -69,7 +71,7 @@ public final class ShipEntity extends Entity {
     public ShipEntity(EntityType<? extends ShipEntity> type, Level level, ShipSpec spec, CruiseDrive drive) {
         super(type, level);
         this.spec = spec;
-        space = new ShipSpace(spec.deck(), spec.hull());
+        space = new ShipSpace(spec);
         tracker = new ShipTracker(spec);
         simulation = new ShipSimulation(spec);
         cruise = new CruiseController(this, space, drive, status ->
@@ -111,6 +113,7 @@ public final class ShipEntity extends Entity {
     }
 
     public ShipSpec spec() { return spec; }
+    public Point cabinPosition(Entity rider) { return tracker.seat(rider.getId()); }
     public Map<Cell, BlockState> decorations() { return tracker.visible(); }
     private int pilotId() { return level().isClientSide ? entityData.get(PILOT) : simulation.pilot(); }
     public boolean isPilot(Entity player) { return pilotId() == player.getId(); }
@@ -192,7 +195,7 @@ public final class ShipEntity extends Entity {
             player.displayClientMessage(Component.translatable("starship.read_only"), true);
             return false;
         }
-        if (!cruise.start(player, pose(), destination, NEIGHBOUR_SEARCH_MARGIN + 1)) return false;
+        if (!cruise.start(player, pose(), destination, NEIGHBOUR_SEARCH_MARGIN)) return false;
         simulation.halt();
         return true;
     }
@@ -208,6 +211,22 @@ public final class ShipEntity extends Entity {
             return;
         }
         simulation.input(player.getId(), keys);
+    }
+
+    /** Client-side hint only. The server independently resolves and validates each Edit. */
+    public Optional<Cell> previewPlacement(Player player) {
+        if (!level().isClientSide || player.getVehicle() != this || isPilot(player)
+                || !player.isCreative() || cruiseStatus() != null) return Optional.empty();
+        var block = Block.byItem(player.getMainHandItem().getItem());
+        if (!spec.palette().contains(BuiltInRegistries.BLOCK.getKey(block).toString())) return Optional.empty();
+        var cells = decorations().keySet();
+        var picked = space.pick(player, getYRot(), cabinPosition(player), cells, true);
+        if (picked.isEmpty() || !spec.accepts(picked.get()) || cells.contains(picked.get())) return Optional.empty();
+        var box = picked.get().bounds(spec.deck().floor());
+        for (var rider : getPassengers()) {
+            if (box.intersects(DeckPlan.playerBox(cabinPosition(rider)))) return Optional.empty();
+        }
+        return picked;
     }
 
     public void edit(ServerPlayer player, boolean place) {
