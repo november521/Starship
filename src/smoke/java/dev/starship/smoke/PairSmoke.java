@@ -26,7 +26,7 @@ final class PairSmoke {
     private static final String OBSERVER = "G0Observer";
     private static final Path SIGNAL = Path.of("pair.txt");
     private static final Path HOST_SIGNAL = Path.of("../smoke-host/pair.txt");
-    private static int elapsed, phase, age;
+    private static int elapsed, phase, age, stride;
     private static boolean connected, clicked, took;
     private static UUID id;
     private static double x, z;
@@ -109,6 +109,17 @@ final class PairSmoke {
             case "CLOSE" -> {
                 if (p.containerMenu instanceof ChestMenu) p.closeContainer();
             }
+            case "WALK" -> {
+                require(ship != null, "guest lost deck while walking");
+                if (++stride == 1) {
+                    p.setYRot(ship.heading());
+                    p.setXRot(0);
+                }
+                mc.options.keyLeft.setDown(stride < 25);
+                mc.options.keyJump.setDown(stride >= 5 && stride <= 7);
+                for (var other : mc.level.players()) if (other != p && ship.contains(other)) observe(ship, other);
+                if (stride == 40) ClientSmoke.shot(mc, "g0-guest-walk");
+            }
             case "JUMP" -> mc.options.keyJump.setDown(true);
             case "LANDED" -> {
                 mc.options.keyJump.setDown(false);
@@ -120,7 +131,7 @@ final class PairSmoke {
             case "QUIT" -> {
                 saveTrack();
                 require(ship != null && ship.epoch() == 1, "observer lost on transfer");
-                Files.writeString(Path.of("result.txt"), "PASS observer exterior, shared menu and arrival " + ship.getUUID());
+                Files.writeString(Path.of("result.txt"), "PASS observer exterior, shared menu, simultaneous walk and arrival " + ship.getUUID());
                 mc.stop();
             }
             default -> { }
@@ -205,11 +216,31 @@ final class PairSmoke {
             p.closeContainer();
             signal("CLOSE");
         } else if (phase == 5 && age >= 15) {
+            p.setYRot(ship.heading());
+            p.setXRot(0);
+            p.connection.sendCommand("starship g0 orbit");
+            signal("WALK");
+        } else if (phase == 6) {
+            mc.options.keyRight.setDown(age < 25);
+            mc.options.keyJump.setDown(age >= 8 && age <= 10);
+            for (var other : mc.level.players()) if (other != p && ship.contains(other)) observe(ship, other);
+            if (age >= 85) {
+                server.submit(() -> {
+                    var s = (CabinEntity) server.overworld().getEntity(id);
+                    var owner = server.getPlayerList().getPlayer(hostId);
+                    require(s.running() && s.supported(owner) && s.supported(guest)
+                            && s.feet(owner).x() < -3.1 && s.feet(guest).x() > 3.1,
+                            "simultaneous walk " + s.feet(owner) + " " + s.feet(guest));
+                }).join();
+                p.connection.sendCommand("starship g0 stop");
+                signal("STOP");
+            }
+        } else if (phase == 7 && age >= 15) {
             x = ship.getX();
             z = ship.getZ();
             p.connection.sendCommand("starship g0 transfer");
             signal("JUMP");
-        } else if (phase == 6 && age >= 90 && ship != null && ship.epoch() == 1) {
+        } else if (phase == 8 && age >= 90 && ship != null && ship.epoch() == 1) {
             boolean arrived = server.submit(() -> {
                 var s = (CabinEntity) server.overworld().getEntity(id);
                 var owner = server.getPlayerList().getPlayer(hostId);
@@ -220,7 +251,7 @@ final class PairSmoke {
                 return true;
             }).join();
             if (arrived) signal("LANDED");
-        } else if (phase == 7 && age >= 25 && Files.exists(Path.of("../smoke-observer/landed-" + id))) {
+        } else if (phase == 9 && age >= 25 && Files.exists(Path.of("../smoke-observer/landed-" + id))) {
             // Let the guest pilot, start a second leg, disconnect before commit.
             server.submit(() -> {
                 var s = (CabinEntity) server.overworld().getEntity(id);
@@ -229,14 +260,14 @@ final class PairSmoke {
                 require(s.board(owner) && s.control(guest, "transfer"), "guest departure");
             }).join();
             signal("QUIT");
-        } else if (phase == 8 && guest == null && age >= 130) {
+        } else if (phase == 10 && guest == null && age >= 130) {
             saveTrack();
             server.submit(() -> {
                 var s = (CabinEntity) server.overworld().getEntity(id);
                 require(s != null && !s.travelling() && s.epoch() == 1
                         && ArrivalTickets.reservedColumns(server) == 0, "pilot disconnect cancellation");
             }).join();
-            String result = "PASS G0 loopback pair, one named pick, free passenger, 4096, pilot disconnect, released " + id;
+            String result = "PASS G0 loopback pair, one named pick, simultaneous walk and jump in orbit, 4096, pilot disconnect, released " + id;
             Files.writeString(Path.of("result.txt"), result);
             System.out.println(result);
             mc.stop();

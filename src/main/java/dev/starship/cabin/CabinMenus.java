@@ -1,48 +1,70 @@
 package dev.starship.cabin;
 
-import dev.starship.cabin.mixin.FurnaceAccess;
 import dev.starship.core.geometry.Cell;
+import java.util.function.BooleanSupplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.FurnaceMenu;
-import net.minecraft.world.inventory.HopperMenu;
-import net.minecraft.world.inventory.MenuType;
-import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
-import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
-/** Adapt the validity test only. Slots, data, shift clicks and synchronization belong to vanilla. */
-final class CabinMenus {
-    static boolean open(CabinEntity cabin, Workshop room, ServerPlayer player, Cell cell) {
-        var machine = room.machine(cell);
-        if (machine == null) return false;
-        var menu = new SimpleMenuProvider((id, inventory, viewer) -> {
-            if (machine instanceof ChestBlockEntity chest) {
-                return new ChestMenu(MenuType.GENERIC_9x3, id, inventory, chest, 3) {
-                    @Override public boolean stillValid(Player p) {
-                        return cabin.canUse(p, cell, chest);
-                    }
-                };
-            }
-            if (machine instanceof FurnaceBlockEntity furnace) {
-                return new FurnaceMenu(id, inventory, furnace, ((FurnaceAccess) furnace).starship$progress()) {
-                    @Override public boolean stillValid(Player p) {
-                        return cabin.canUse(p, cell, furnace);
-                    }
-                };
-            }
-            if (machine instanceof HopperBlockEntity hopper) {
-                return new HopperMenu(id, inventory, hopper) {
-                    @Override public boolean stillValid(Player p) {
-                        return cabin.canUse(p, cell, hopper);
-                    }
-                };
-            }
-            return null;
-        }, room.state(cell).getBlock().getName());
-        return player.openMenu(menu).isPresent();
+/** Keep the original menu, including its own permissions and slot logic. Never move a player to storage. */
+public final class CabinMenus {
+    public interface Owner {
+        Binding starship$binding();
+        void starship$bind(Binding binding);
+    }
+
+    public record Binding(AbstractContainerMenu menu, CabinEntity ship, Cell cell, Block block,
+                          BlockEntity machine, int epoch) {}
+
+    private record Scope(ServerPlayer player, CabinColumn column, Vec3 eye) {}
+    private static final ThreadLocal<Scope> CURRENT = new ThreadLocal<>();
+
+    static void interact(CabinEntity ship, ServerPlayer player, Cell cell, Runnable action) {
+        var room = ship.workshop();
+        var before = player.containerMenu;
+        scoped(ship, player, () -> {
+            action.run();
+            return true;
+        });
+        if (player.containerMenu != before && player.containerMenu != player.inventoryMenu) {
+            var binding = new Binding(player.containerMenu, ship, cell, room.state(cell).getBlock(),
+                    room.machine(cell), ship.epoch());
+            ((Owner) player).starship$bind(binding);
+        }
+    }
+
+    public static boolean valid(AbstractContainerMenu menu, Player viewer, BooleanSupplier original) {
+        if (!(viewer instanceof Owner owner) || !(viewer instanceof ServerPlayer player)) return original.getAsBoolean();
+        var binding = owner.starship$binding();
+        if (binding == null || binding.menu != menu) return original.getAsBoolean();
+        return player.containerMenu == menu && binding.ship.canUse(player, binding)
+                && scoped(binding.ship, player, original);
+    }
+
+    private static boolean scoped(CabinEntity ship, ServerPlayer player, BooleanSupplier action) {
+        var previous = CURRENT.get();
+        var column = ship.workshop().column;
+        var eye = column.absolute(ship.feet(player)).add(0, player.getEyeHeight(), 0);
+        CURRENT.set(new Scope(player, column, eye));
+        try {
+            return action.getAsBoolean();
+        } finally {
+            if (previous == null) CURRENT.remove();
+            else CURRENT.set(previous);
+        }
+    }
+
+    /** This is called only for storage addresses during a validated use or stillValid call. */
+    public static boolean reachable(Player player, BlockPos pos, double padding) {
+        var context = CURRENT.get();
+        if (context == null || context.player != player || !context.column.ticking(pos)) return false;
+        double range = player.blockInteractionRange() + padding;
+        return new AABB(pos).distanceToSqr(context.eye) < range * range;
     }
 
     private CabinMenus() {}

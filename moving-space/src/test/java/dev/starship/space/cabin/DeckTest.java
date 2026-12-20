@@ -44,7 +44,7 @@ class DeckTest {
     @Test void walkAcrossSlabAndDropWhenRemoved() {
         Cell c = new Cell(0, 0, 0);
         deck.set(c, .5);
-        Walker w = new Walker(new Point(0, 0, -.4));
+        Walker w = new Walker(new Point(0, 0, -.39));
         w.step(deck, Walker.FORWARD, 0);
         assertEquals(.5, w.feet().y());
         assertTrue(w.supported());
@@ -58,15 +58,15 @@ class DeckTest {
 
     @Test void fullBlockNeedsJumpAndCannotCrossLowLintel() {
         deck.set(new Cell(0, 0, 0), 1);
-        var walker = new Walker(new Point(0, 0, -.4));
+        var walker = new Walker(new Point(0, 0, -.39));
         walker.step(deck, Walker.FORWARD, 0);
-        assertEquals(-.4, walker.feet().z());
+        assertEquals(-.3, walker.feet().z(), 1e-8); // Retain the distance up to the wall.
         for (int i = 0; i < 20; i++) walker.step(deck, i < 7 ? Walker.FORWARD | Walker.JUMP : 0, 0);
         assertEquals(1, walker.feet().y());
         assertTrue(walker.supported());
         deck.set(new Cell(0, 2, 1), 1);
         for (int i = 0; i < 10; i++) walker.step(deck, Walker.FORWARD, 0);
-        assertTrue(walker.feet().z() <= .7);
+        assertEquals(.7, walker.feet().z(), 1e-8);
         assertTrue(deck.fits(walker.feet()));
     }
 

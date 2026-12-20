@@ -2,6 +2,7 @@ package dev.starship.cabin;
 
 import dev.starship.core.geometry.Cell;
 import dev.starship.space.cabin.Deck;
+import dev.starship.space.cabin.Walker;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -11,15 +12,18 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.HandlerThread;
 
 /** Aiming and key intent, never an accepted position. The cell hint can veto a stale click only. */
-public record CabinInput(int entity, int epoch, int keys, float yaw, float pitch,
+public record CabinInput(int entity, int epoch, int session, int sequence, int keys, float yaw, float pitch,
                          int action, int block, int adjacent, int revision) implements CustomPacketPayload {
-    public static final int MOVE = 0, USE = 1, BREAK = 2;
+    static final String VERSION = "5";
+    public static final int MOVE = 0, USE = 1, BREAK = 2, SECONDARY = Walker.SNEAK;
     private static final Type<CabinInput> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cabin"));
     private static final StreamCodec<FriendlyByteBuf, CabinInput> CODEC = StreamCodec.of(
-            (buf, msg) -> buf.writeVarInt(msg.entity).writeVarInt(msg.epoch).writeByte(msg.keys)
+            (buf, msg) -> buf.writeVarInt(msg.entity).writeVarInt(msg.epoch).writeInt(msg.session)
+                    .writeVarInt(msg.sequence).writeByte(msg.keys)
                     .writeFloat(msg.yaw).writeFloat(msg.pitch).writeByte(msg.action)
                     .writeByte(msg.block).writeByte(msg.adjacent).writeInt(msg.revision),
-            buf -> new CabinInput(buf.readVarInt(), buf.readVarInt(), buf.readUnsignedByte(), buf.readFloat(),
+            buf -> new CabinInput(buf.readVarInt(), buf.readVarInt(), buf.readInt(), buf.readVarInt(),
+                    buf.readUnsignedByte(), buf.readFloat(),
                     buf.readFloat(), buf.readUnsignedByte(), buf.readUnsignedByte(), buf.readUnsignedByte(), buf.readInt()));
 
     public static int code(Cell c) { return c == null || !Deck.inside(c) ? 255 : Deck.index(c); }
@@ -27,7 +31,9 @@ public record CabinInput(int entity, int epoch, int keys, float yaw, float pitch
     @Override public Type<CabinInput> type() { return TYPE; }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").executesOn(HandlerThread.MAIN).playToServer(TYPE, CODEC, (msg, ctx) -> {
+        CabinDelta.register(event);
+        CrewDelta.register(event);
+        event.registrar(VERSION).executesOn(HandlerThread.MAIN).playToServer(TYPE, CODEC, (msg, ctx) -> {
             if (ctx.player() instanceof ServerPlayer p && p.serverLevel().getEntity(msg.entity) instanceof CabinEntity ship)
                 ship.input(p, msg);
         });

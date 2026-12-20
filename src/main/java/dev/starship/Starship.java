@@ -2,6 +2,7 @@ package dev.starship;
 
 import dev.starship.command.ShipCommands;
 import dev.starship.cabin.CabinEntity;
+import dev.starship.cabin.CabinColumns;
 import dev.starship.cabin.CabinInput;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
@@ -48,6 +49,7 @@ public final class Starship {
         bus.addListener(ShipProtocol::register);
         bus.addListener(CruiseProtocol::register);
         bus.addListener(CabinInput::register);
+        NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
         NeoForge.EVENT_BUS.addListener(Starship::onToss);
         NeoForge.EVENT_BUS.addListener(Starship::onLoginTick);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);

@@ -51,7 +51,7 @@ final class CabinSmoke {
         var hit = ship.look(p, yaw, pitch);
         check(hit != null, "no hit");
         System.out.println("G0 click " + hit);
-        PacketDistributor.sendToServer(new CabinInput(ship.getId(), ship.epoch(), 0, yaw, pitch, action,
+        PacketDistributor.sendToServer(new CabinInput(ship.getId(), ship.epoch(), ship.session(p), 0, 0, yaw, pitch, action,
                 CabinInput.code(hit.block()), CabinInput.code(hit.adjacent()), ship.revision()));
     }
 
@@ -255,6 +255,27 @@ final class CabinSmoke {
         if (step <= 140 || step > 900)
             check(Math.hypot(ship.getX() - originX, ship.getZ() - originZ) <= .05, "wrong restored location " + ship.pose());
         if (step == 90) click(mc, ship, -2, 0, 2, CabinInput.USE);
+        if (Boolean.getBoolean("starship.retired")) {
+            if (step == 110) {
+                var menu = mc.player.containerMenu;
+                check(menu instanceof FurnaceMenu && menu.getSlot(2).getItem().getCount() == 8,
+                        "second restore lost the completed job");
+                mc.player.closeContainer();
+                var server = mc.getSingleplayerServer();
+                server.submit(() -> dev.starship.cabin.WorkshopChecks.afterMigration(
+                        (CabinEntity) server.overworld().getEntity(id))).join();
+            }
+            if (step == 130) click(mc, ship, 2, 0, 2, CabinInput.USE);
+            if (step == 150) {
+                var menu = mc.player.containerMenu;
+                check(menu instanceof ChestMenu && menu.getSlot(0).getItem().getDamageValue() == 17, "migrated cargo");
+                mc.player.closeContainer();
+                Files.writeString(Path.of("result-retired.txt"), "PASS Alpha.8 retired once " + id);
+                Files.writeString(Path.of("result.txt"), "PASS second reopen, 8 ingots, no legacy duplicates " + id);
+                mc.stop();
+            }
+            return;
+        }
         if (step == 110) {
             var menu = mc.player.containerMenu;
             check(menu instanceof FurnaceMenu && menu.getSlot(2).getItem().getCount() >= 1

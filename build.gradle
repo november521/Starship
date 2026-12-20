@@ -100,13 +100,23 @@ if (providers.gradleProperty('smoke').isPresent()) {
 }
 
 if (providers.gradleProperty('serverSmoke').isPresent()) {
-    def profile = providers.gradleProperty('serverSmoke').get() == 'profile'
-    def probe = layout.buildDirectory.dir(profile ? 'server-profile' : 'server-smoke')
+    def reversed = providers.gradleProperty('serverSmoke').get() == 'reverse'
+    def profile = reversed || providers.gradleProperty('serverSmoke').get() == 'profile'
+    def machines = providers.gradleProperty('serverSmoke').get() == 'machines'
+    def workshop = providers.gradleProperty('serverSmoke').get() == 'workshop'
+    def crew = providers.gradleProperty('serverSmoke').get() == 'crew'
+    def probe = layout.buildDirectory.dir(crew ? 'server-crew' : reversed ? 'server-reverse'
+            : profile ? 'server-profile' : machines ? 'server-machines'
+            : workshop ? 'server-workshop' : 'server-smoke')
     neoForge.mods.starship.sourceSet(sourceSets.smoke)
     neoForge.runs.server {
         gameDirectory = probe
         systemProperty 'starship.serverSmoke', 'true'
         systemProperty 'starship.serverProfile', profile.toString()
+        systemProperty 'starship.reverseProfile', reversed.toString()
+        systemProperty 'starship.serverCrew', crew.toString()
+        systemProperty 'starship.serverMachines', machines.toString()
+        systemProperty 'starship.serverWorkshop', workshop.toString()
     }
     tasks.named('runServer') {
         dependsOn 'smokeClasses'
@@ -128,6 +138,22 @@ generate-structures=false
 enable-query=false
 enable-rcon=false
 '''
+            if (crew) {
+                // Two development identities in a separate throwaway loopback-only world.
+                def identities = ['G0Pilot', 'G0Mate'].collect { name ->
+                    [name: name, uuid: UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes('UTF-8')).toString()]
+                }
+                new File(dir, 'whitelist.json').text = groovy.json.JsonOutput.toJson(identities)
+                new File(dir, 'ops.json').text = groovy.json.JsonOutput.toJson(
+                        identities.collect { it + [level: 2, bypassesPlayerLimit: false] })
+                def port = new ServerSocket(0, 2, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
+                def props = new File(dir, 'server.properties')
+                props.text = props.text.replace('server-port=0', "server-port=$port")
+                        .replace('online-mode=true', 'online-mode=false') +
+                        'max-players=2\nwhite-list=true\nenforce-whitelist=true\nallow-flight=false\n'
+                new File(dir, 'crew.txt').text = 'STARTING'
+                for (String name : ['G0Pilot', 'G0Mate']) new File(dir, name + '.txt').text = ''
+            }
             new File(dir, 'result.txt').text = 'RUNNING'
         }
         doLast {

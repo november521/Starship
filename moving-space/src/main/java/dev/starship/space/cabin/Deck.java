@@ -3,12 +3,16 @@ package dev.starship.space.cabin;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
+import java.util.Arrays;
 
 /** Local occupancy only. No block ids, inventories, player data or world coordinates. */
 public final class Deck {
     public static final int WIDTH = 7, HEIGHT = 3, LENGTH = 8;
     private static final double EPS = 1e-8;
-    private final double[] heights = new double[WIDTH * HEIGHT * LENGTH];
+    enum Axis { X, Y, Z, OVERLAP }
+    private final CellShape[] shapes = new CellShape[WIDTH * HEIGHT * LENGTH];
+
+    public Deck() { Arrays.fill(shapes, CellShape.EMPTY); }
 
     public static boolean inside(Cell c) {
         return c.x() >= -3 && c.x() <= 3 && c.y() >= 0 && c.y() < HEIGHT && c.z() >= -4 && c.z() < 4;
@@ -26,31 +30,70 @@ public final class Deck {
 
     public void set(Cell c, double height) {
         if (!(height >= 0 && height <= 1)) throw new IllegalArgumentException("Bad height");
-        heights[index(c)] = height;
+        set(c, height == 0 ? CellShape.EMPTY : height == 1 ? CellShape.FULL : CellShape.prism(0, height));
     }
 
-    public double height(Cell c) {
-        return heights[index(c)];
+    public void set(Cell c, CellShape shape) {
+        shapes[index(c)] = java.util.Objects.requireNonNull(shape);
     }
 
-    /** Max obstruction top, or zero for a clear body. Query at most 2 x 3 x 2 cells per player. */
-    double obstruction(double x, double y, double z, double radius, double size) {
-        double top = 0;
-        for (int j = Math.max(0, floor(y + EPS)); j <= Math.min(2, floor(y + size - EPS)); j++) {
-            for (int k = Math.max(-4, floor(z - radius + EPS)); k <= Math.min(3, floor(z + radius - EPS)); k++) {
-                for (int i = Math.max(-3, floor(x + .5 - radius + EPS)); i <= Math.min(3, floor(x + .5 + radius - EPS)); i++) {
-                    double h = heights[(j * LENGTH + k + 4) * WIDTH + i + 3];
-                    if (h > 0 && j + h > y + EPS) top = Math.max(top, j + h);
-                }
-            }
-        }
-        return top;
-    }
+    public CellShape shape(Cell c) { return shapes[index(c)]; }
 
     public boolean fits(Point feet) {
-        return Math.abs(feet.x()) <= 3.2 && Math.abs(feet.z()) <= 3.7
-                && feet.y() >= 0 && feet.y() <= HEIGHT - Walker.HEIGHT
-                && obstruction(feet.x(), feet.y(), feet.z(), Walker.RADIUS, Walker.HEIGHT) == 0;
+        return fits(feet.x(), feet.y(), feet.z(), Walker.RADIUS, Walker.HEIGHT);
+    }
+
+    boolean fits(double x, double y, double z, double radius, double size) {
+        return Math.abs(x) <= WIDTH * .5 - radius + EPS && Math.abs(z) <= LENGTH * .5 - radius + EPS
+                && y >= -EPS && y <= HEIGHT - size + EPS
+                && clip(Axis.OVERLAP, x, y, z, radius, size, 0) == 0;
+    }
+
+    /**
+     * Sweep the body's whole extent along one axis. Only visit the cells covered by the sweep.
+     * An axis that hits a wall keeps the distance to contact, preserving motion along the other axis.
+     * OVERLAP is the stationary query for headroom, boarding and collision checks.
+     */
+    double clip(Axis axis, double x, double y, double z, double radius, double size, double distance) {
+        double d = switch (axis) {
+            case X -> Math.clamp(distance, -WIDTH * .5 + radius - x, WIDTH * .5 - radius - x);
+            case Y -> Math.clamp(distance, -y, HEIGHT - size - y);
+            case Z -> Math.clamp(distance, -LENGTH * .5 + radius - z, LENGTH * .5 - radius - z);
+            case OVERLAP -> 0;
+        };
+        if (axis != Axis.OVERLAP && Math.abs(d) < EPS) return 0;
+        double dx = axis == Axis.X ? d : 0, dy = axis == Axis.Y ? d : 0, dz = axis == Axis.Z ? d : 0;
+        double x0 = x - radius + .5, x1 = x + radius + .5;
+        double y1 = y + size, z0 = z - radius, z1 = z + radius;
+        int left = Math.max(-3, floor(x0 + Math.min(0, dx) + EPS));
+        int right = Math.min(3, floor(x1 + Math.max(0, dx) - EPS));
+        int low = Math.max(0, floor(y + Math.min(0, dy) + EPS));
+        int high = Math.min(HEIGHT - 1, floor(y1 + Math.max(0, dy) - EPS));
+        int back = Math.max(-4, floor(z0 + Math.min(0, dz) + EPS));
+        int front = Math.min(3, floor(z1 + Math.max(0, dz) - EPS));
+        for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
+            var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
+            for (int n = 0; n < solid.size(); n++) {
+                var b = solid.get(n);
+                if (axis != Axis.X && (x1 <= i + b.minX() + EPS || x0 >= i + b.maxX() - EPS)) continue;
+                if (axis != Axis.Y && (y1 <= j + b.minY() + EPS || y >= j + b.maxY() - EPS)) continue;
+                if (axis != Axis.Z && (z1 <= k + b.minZ() + EPS || z0 >= k + b.maxZ() - EPS)) continue;
+                switch (axis) {
+                    case OVERLAP -> { return 1; }
+                    case X -> d = limit(d, i + b.minX() - x1, i + b.maxX() - x0);
+                    case Y -> d = limit(d, j + b.minY() - y1, j + b.maxY() - y);
+                    case Z -> d = limit(d, k + b.minZ() - z1, k + b.maxZ() - z0);
+                }
+                if (Math.abs(d) < EPS) return 0;
+            }
+        }
+        return d;
+    }
+
+    private static double limit(double d, double positiveGap, double negativeGap) {
+        if (d > 0 && positiveGap >= -EPS) return Math.min(d, Math.max(0, positiveGap));
+        if (d < 0 && negativeGap <= EPS) return Math.max(d, Math.min(0, negativeGap));
+        return d;
     }
 
     public static Box bounds(Cell c, double height) {
@@ -59,7 +102,8 @@ public final class Deck {
 
     private static int floor(double v) { return (int) Math.floor(v); }
 
-    public record Hit(Cell block, Cell adjacent) {}
+    /** Contact in local coordinates, also used for face-sensitive machine placement. */
+    public record Hit(Cell block, Cell adjacent, Point contact) {}
 
     /** Grid traversal. Stop at the first solid face, including the closed hull. X uses centre coordinates. */
     public Hit ray(Point eye, double yaw, double pitch, double reach) {
@@ -74,13 +118,12 @@ public final class Deck {
         Cell prev = null;
         for (int n = 0; n < 32 && t <= reach; n++) {
             Cell c = new Cell(i, j, k);
-            if (!inside(c)) return prev == null ? null : new Hit(c, prev);
-            double h = height(c);
+            if (!inside(c)) return prev == null ? null : new Hit(c, prev,
+                    new Point(eye.x() + dx * t, y + dy * t, z + dz * t));
             double next = Math.min(tx, Math.min(ty, tz));
-            if (h > 0 && next > t + EPS) {
-                if (y + dy * t < j + h + EPS) return new Hit(c, prev);
-                if (dy < 0 && (j + h - y) / dy <= Math.min(next, reach) + EPS)
-                    return new Hit(c, new Cell(i, j + 1, k));
+            if (next > t + EPS && !shape(c).outline().isEmpty()) {
+                Hit hit = intersect(c, eye, dx, dy, dz, Math.min(next, reach));
+                if (hit != null) return hit;
             }
             prev = c;
             t = next;
@@ -89,6 +132,68 @@ public final class Deck {
             else { k += sz; tz += 1 / Math.abs(dz); }
         }
         return null;
+    }
+
+    private Hit intersect(Cell c, Point eye, double dx, double dy, double dz, double limit) {
+        double x = eye.x() + .5 - c.x(), y = eye.y() - c.y(), z = eye.z() - c.z();
+        double closest = limit + EPS;
+        Cell adjacent = null;
+        for (var b : shape(c).outline()) {
+            double tx = entry(x, dx, b.minX(), b.maxX());
+            double ty = entry(y, dy, b.minY(), b.maxY());
+            double tz = entry(z, dz, b.minZ(), b.maxZ());
+            double start = Math.max(tx, Math.max(ty, tz));
+            if (start >= closest) continue;
+            double end = -Math.max(entry(x, -dx, b.minX(), b.maxX()),
+                    Math.max(entry(y, -dy, b.minY(), b.maxY()), entry(z, -dz, b.minZ(), b.maxZ())));
+            if (end <= Math.max(0, start) + EPS) continue;
+            closest = Math.max(0, start);
+            if (tx == start) adjacent = new Cell(c.x() + (dx < 0 ? 1 : -1), c.y(), c.z());
+            else if (ty == start) adjacent = new Cell(c.x(), c.y() + (dy < 0 ? 1 : -1), c.z());
+            else adjacent = new Cell(c.x(), c.y(), c.z() + (dz < 0 ? 1 : -1));
+        }
+        return adjacent == null ? null : new Hit(c, adjacent, new Point(
+                eye.x() + dx * closest, eye.y() + dy * closest, eye.z() + dz * closest));
+    }
+
+    private static double entry(double origin, double d, double low, double high) {
+        if (Math.abs(d) < 1e-12)
+            return origin < low - EPS || origin > high + EPS ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+        return ((d < 0 ? high : low) - origin) / d;
+    }
+
+    /**
+     * Sweep a small camera volume towards the desired third-person position. Use the interpolated pose
+     * supplied by the client, including when looking back at the player's face.
+     */
+    public double cameraDistance(Point eye, double yaw, double pitch, double distance) {
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch) || !(distance > 0)) return 0;
+        double a = Math.toRadians(yaw), b = Math.toRadians(pitch);
+        double dx = Math.sin(a) * Math.cos(b), dy = Math.sin(b), dz = -Math.cos(a) * Math.cos(b);
+        double x = eye.x() + .5, y = eye.y(), z = eye.z(), margin = .14;
+        double d = Math.min(distance, -Math.max(entry(x, -dx, -3 + margin, 4 - margin),
+                Math.max(entry(y, -dy, margin, HEIGHT - margin), entry(z, -dz, -4 + margin, 4 - margin))));
+        if (d <= 0) return 0;
+        int left = Math.max(-3, floor(x + Math.min(0, dx * d) - margin));
+        int right = Math.min(3, floor(x + Math.max(0, dx * d) + margin));
+        int low = Math.max(0, floor(y + Math.min(0, dy * d) - margin));
+        int high = Math.min(HEIGHT - 1, floor(y + Math.max(0, dy * d) + margin));
+        int back = Math.max(-4, floor(z + Math.min(0, dz * d) - margin));
+        int front = Math.min(3, floor(z + Math.max(0, dz * d) + margin));
+        for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
+            var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
+            for (int n = 0; n < solid.size(); n++) {
+                var box = solid.get(n);
+                double x0 = i + box.minX() - margin, x1 = i + box.maxX() + margin;
+                double y0 = j + box.minY() - margin, y1 = j + box.maxY() + margin;
+                double z0 = k + box.minZ() - margin, z1 = k + box.maxZ() + margin;
+                double start = Math.max(entry(x, dx, x0, x1), Math.max(entry(y, dy, y0, y1), entry(z, dz, z0, z1)));
+                if (start > d) continue;
+                double end = -Math.max(entry(x, -dx, x0, x1), Math.max(entry(y, -dy, y0, y1), entry(z, -dz, z0, z1)));
+                if (end >= Math.max(0, start)) d = Math.max(0, start);
+            }
+        }
+        return d;
     }
 
     private static double crossing(double x, int cell, double v) {

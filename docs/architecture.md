@@ -1,6 +1,6 @@
 # 星舰架构与开发约定
 
-**适用范围**　星舰 0.1.0-alpha.8，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+**适用范围**　星舰 0.1.0-alpha.9，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
 
 一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
 
@@ -15,7 +15,7 @@
 | 驾驶权、乘员状态与每刻执行顺序 | [ShipSimulation](../core/src/main/java/dev/starship/core/simulation/ShipSimulation.java) | 满员换位、离舰、重新加载与多舰隔离 |
 | 舱内行走和装修 | [Walker](../core/src/main/java/dev/starship/core/interior/Walker.java) 与 [Interior](../core/src/main/java/dev/starship/core/interior/Interior.java) | 乘员占位、跳跃净空、中央过道与编辑冷却 |
 | G0 随动、支撑和建造 | [MovingSpace](../moving-space/README.md) 与 [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) | 在舱与支撑分离、视线、半砖、旧包、转向与断线 |
-| G0 机器和转移 | [Workshop](../src/main/java/dev/starship/cabin/Workshop.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) 与 [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java) | 库存唯一性、会话关停、区块释放、名单冻结、只提交一次 |
+| G0 机器和转移 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) 与 [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java) | 库存唯一性、会话关停、区块释放、名单冻结、只提交一次 |
 | 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
 | 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
 | 网络与同步 | [ShipProtocol](../src/main/java/dev/starship/network/ShipProtocol.java) 与 [ShipTracker](../src/main/java/dev/starship/ship/ShipTracker.java) | 旧协议、带宽、恶意或过期输入、后来加入的观察者 |
@@ -24,7 +24,7 @@
 
 ## 依赖方向
 
-下图的箭头表示代码依赖。Alpha.8 将核心、定点远航、移动空间、游戏接入和客户端合为一个模组 JAR。MovingSpace 仍可单独构建与检查。
+下图的箭头表示代码依赖。Alpha.9 将核心、定点远航、移动空间、游戏接入和客户端合为一个模组 JAR。MovingSpace 仍可单独构建与检查。
 
 ```mermaid
 flowchart TD
@@ -58,16 +58,36 @@ flowchart TD
 
 - `:core` 是独立 Gradle 子项目。生产代码只依赖 JDK，构建检查编译和运行时依赖。飞行和舱内互不引用，在 `ShipSimulation` 汇合。核心只接受值对象及小范围查询函数，不持有 `Level`、`Player`、注册表、NBT 或渲染对象。
 - `:cruise` 是另一个独立子项目，只使用 JDK 和 `:core` 的几何类型。核心不引用巡航。主项目在注册舰型时提供巡航推进参数，省略该参数的舰型保留常规驾驶。架构测试约束这条依赖方向。
-- `:moving-space` 使用 `:core` 的 `Point`、`Pose`、`Cell` 和 `Box`。模块计算随动、脚下支撑、走跳、命中格和脚本航线。游戏接入层处理权限、实际玩家、菜单、世界碰撞与同步。两个 Mixin 分别读取原版熔炉进度和在本地登舱期间切换位置发送方式。服务端保留原版移动包校验。
+- `:moving-space` 使用 `:core` 的 `Point`、`Pose`、`Cell` 和 `Box`。模块计算随动、支撑、走跳、碰撞、相机避让、命中格、输入重放和脚本航线。游戏接入层处理权限、玩家、方块、菜单、世界碰撞与同步。服务端保留原版移动包校验。
 - 根项目 `src/main` 负责对接 Minecraft 与 NeoForge。世界查询、输入处理、存档和同步各有入口。命令与网络调用同一个实体接口，业务规则留在核心。
 - `src/client` 单独编译，仅在物理客户端注册事件。实体两端共用的位姿插值不引用客户端类。主代码不链接渲染器、按键或专用客户端 API。
-- `src/smoke` 只在显式启用 `-Psmoke` 时进入开发客户端。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
+- `src/smoke` 只在显式启用 `-Psmoke` 或 `-PserverSmoke` 时进入对应开发实例。JUnit、ArchUnit、测试世界和自动操纵程序不进入发行包。
 
 ### 从编译到打包的检查
 
 - [核心几何接口](../core/build.gradle)只导出 `dev.starship.core.geometry` 里的类供 `:cruise` 和 `:moving-space` 编译。这样可以拦截编译时会被内联的跨层常量。[verifyCoreOnly](../gradle/core-only.gradle) 独立核对两个模块的生产编译和运行时类路径，禁止它们互相依赖或引入整个核心、游戏接入层与第三方库。
 - [SpaceArchitectureTest](../moving-space/src/test/java/dev/starship/space/SpaceArchitectureTest.java) 核对核心几何接口和移动空间 JAR 的全部类。除自身与 `java.*` 外，只允许引用上述四个几何类型。检查还覆盖错放的类、嵌套 JAR 和一级子包之间的循环依赖。
 - [ArchitectureTest](../src/test/java/dev/starship/ArchitectureTest.java) 检查模组 JAR 的依赖方向、包循环和客户端引用。[DistributionTest](../src/test/java/dev/starship/DistributionTest.java) 核对主要类、模型、模组版本和中英文本，拦截误打包的测试类与第三方库。反射和实际加载环境仍需要实机验证。
+
+## G0 试验舱的数据归属
+
+只用一个刚性舰体位姿。脚底位置、碰撞和命中点都用舱内坐标。投影到世界发生在运动完成以后。机器查询相邻方块时使用另一个稳定的整数地址。两种换算各有入口，切勿把机器地址传给玩家传送、地形票据或普通实体生成逻辑。
+
+| 数据 | 写入方和读者 | 约束 |
+| --- | --- | --- |
+| 乘员、脚底和朝向 | [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) → [CrewDelta](../src/main/java/dev/starship/cabin/CrewDelta.java) → [CrewView](../src/main/java/dev/starship/cabin/CrewView.java) | 最多 8 人。登舱分配会话，成员变化发全表，其他刻只发变化。客户端输入包含按键、相对视角和序号，最终位置由服务端计算 |
+| 个人走跳 | [Walker](../moving-space/src/main/java/dev/starship/space/cabin/Walker.java) 在两端共用 | 服务器最多缓冲 4 步，每刻执行至多一步。缺包短暂停顿，持续静默恢复重力和刹停。客户端最多重放 32 步。跃迁切换批次，清空先前输入 |
+| 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 4 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
+| 视角、步态 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 将脚底的前后两点分别用船的前后位姿投影。视角只插值船的转角。步幅、脚步声、落地和身体偏转取自相对位移 |
+| 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 每个维度按舰号分配固定地址。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。空舱按需开列，最后一人离开 100 刻后快照并注销 |
+| 碰撞、选择和显示 | [CabinLayout](../src/main/java/dev/starship/cabin/CabinLayout.java)、[CabinDelta](../src/main/java/dev/starship/cabin/CabinDelta.java) | 碰撞和选取轮廓分别缓存。结构修订号随块种或形状变更。初次追踪、唤醒与休眠传全景，平时按位图读取改动。只用原生更新标签，单格上限 8 KiB、单包合计 512 KiB，超过预算略去该显示标签 |
+| 交互与原生菜单 | [CabinInteraction](../src/main/java/dev/starship/cabin/CabinInteraction.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 服务端重做射线，核对会话、批次、结构修订号与目标。点击至多等待一个已入队的对应步子，执行前再查持物和视线。仅在本人的有效交互与菜单校验作用域里，把距离换算到设备地址。原生菜单继续判定权限和槽位 |
+
+### 接入点与生命周期
+
+1. [服务端及通用 Mixin](../src/main/resources/starship.cabin.mixins.json) 处理预留区域的区块查询、方块实体刻、计划刻、声音、开箱人数、漏斗取物和菜单距离。预留区域位于可游玩地形之外。普通世界坐标直接走原有路径。
+2. [客户端 Mixin](../src/main/resources/starship.client.mixins.json) 处理镜像区块，以及参与试验舱的本地位置发送和步态。仅同时发现 Create 和 Flywheel 时才加载[附加渲染配置](../src/main/resources/starship.create.mixins.json)。舱内动力方块使用 Create 自带的逐块渲染，地面的实例化路径保持原状。
+3. [LegacyRig](../src/main/java/dev/starship/cabin/LegacyRig.java) 只处理 Alpha.8 原有的七格预设。新快照写盘并在后续读取成功后，才清理旧位置。未知方块或无法还原的设备保持原始归档并拒绝启用。测试验收见 [G0.8](g0-8-acceptance.md)。
 
 ## 一次操纵如何生效
 
@@ -105,7 +125,7 @@ flowchart TD
 - **高速航行**　[巡航模块与验证](high-speed-flight.md)说明已实现的阶段、区块申请、超时、取消、同步和当前限制，并保留 Project MACH 调研记录。
 - **推进器升级**　使用对应的 `FlightLimits`，飞行求解无需访问仓库、乘员和装饰。已有测试用另一套推进参数和容量创建了不同规格的舰。
 - **新增舰型**　创建独立 `ShipSpec`，注册新的实体 ID 和模型渲染器，扩展生成命令的舰型选择。复核附近舰锚点搜索余量、跟踪距离、转向后的扫掠范围和舱门位置。当前最大舰为[冈格尼尔级](../core/src/main/java/dev/starship/core/design/GungnirSpec.java)，锚点在舰体中段，邻舰搜索外扩 64 格。
-- **新增互动设备**　先确定设备状态归属、服务端操作校验、保存格式和同步频率。当前装修只接受惰性方块。箱子、机器、红石、光照更新都需要独立行为，不能仅靠扩大白名单获得。
+- **新增互动设备**　先确定设备状态归属、服务端操作校验、保存格式和同步频率。两艘原型舰的装修只接受惰性方块。G0 的候选设备由 [cabin_devices](../src/main/resources/data/starship/tags/block/cabin_devices.json) 选择。扩充前在新测试档核对双端渲染、相邻能力、菜单有效性、库存唯一性、休眠和冷启动。
 - **更大舱室**　移动只查询脚下附近的格子，放置预览和服务端选取目标沿视线逐格检查。每次编辑仍同步整张装修表。扩大范围前分别量取服务器每刻耗时、编辑数据量和客户端绘制耗时，再决定是否引入增量同步。
 
 ## 合入前验证

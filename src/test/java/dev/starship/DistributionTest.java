@@ -24,9 +24,14 @@ class DistributionTest {
         try (var jar = new JarFile(System.getProperty("starship.jar"))) {
             for (String path : Set.of("dev/starship/Starship.class", "dev/starship/ship/ShipEntity.class",
                     "dev/starship/space/motion/SpaceMotion.class", "dev/starship/space/cabin/Deck.class",
+                    "dev/starship/space/cabin/Walker.class", "dev/starship/space/cabin/MotionPrediction.class",
+                    "dev/starship/space/cabin/MotionInbox.class", "dev/starship/space/cabin/Boarding.class",
+                    "dev/starship/cabin/CrewDelta.class", "dev/starship/client/CrewProjection.class",
                     "dev/starship/cabin/CabinEntity.class", "dev/starship/client/CabinRenderer.class",
                     "data/starship/dimension/workshop.json", "dev/starship/cruise/TransferRoster.class",
-                    "dev/starship/cabin/mixin/FurnaceAccess.class", "dev/starship/client/mixin/CabinMovement.class",
+                    "dev/starship/cabin/CabinColumn.class", "dev/starship/cabin/CabinDelta.class",
+                    "data/starship/tags/block/cabin_devices.json", "dev/starship/client/mixin/ClientColumns.class",
+                    "dev/starship/cabin/mixin/MenuTick.class", "dev/starship/client/mixin/CabinMovement.class",
                     "starship.cabin.mixins.json", "starship.client.mixins.json",
                     "dev/starship/cruise/Voyage.class", "dev/starship/navigation/CruiseController.class",
                     "dev/starship/platform/ArrivalTickets.class", "dev/starship/client/CruiseHud.class",
@@ -39,17 +44,36 @@ class DistributionTest {
                 assertNotNull(jar.getJarEntry(path), path);
             }
             jar.stream().map(entry -> entry.getName()).forEach(name -> {
-                assertFalse(name.contains("/smoke/") || name.contains("/ProfileFleet") || name.endsWith("Test.class")
+                assertFalse(name.contains("/smoke/") || name.contains("/ProfileFleet") || name.contains("/MachineBench")
+                        || name.contains("/WorkshopChecks") || name.endsWith("Test.class")
                         || name.endsWith(".jar") || name.endsWith(".java")
                         || (name.endsWith(".class") && !name.startsWith("dev/starship/")), name);
             });
             String metadata = read(jar, "META-INF/neoforge.mods.toml");
             assertTrue(metadata.contains("modId=\"starship\""));
             assertTrue(metadata.contains("starship.client.mixins.json"));
+            assertTrue(metadata.contains("starship.create.mixins.json"));
+            assertTrue(read(jar, "starship.create.mixins.json").contains("CabinKinetics"));
             assertTrue(metadata.contains("starship.cabin.mixins.json"));
             assertTrue(metadata.contains("白昼号"));
             assertTrue(metadata.contains("version=\"" + System.getProperty("starship.version") + "\""));
             assertFalse(metadata.contains("${"));
+        }
+    }
+
+    @Test void everyDeclaredMixinClassIsPackaged() throws IOException {
+        try (var jar = new JarFile(System.getProperty("starship.jar"))) {
+            for (String config : Set.of("cabin", "client", "create")) {
+                var file = "starship." + config + ".mixins.json";
+                var json = JsonParser.parseString(read(jar, file)).getAsJsonObject();
+                var directory = json.get("package").getAsString().replace('.', '/') + "/";
+                var entries = json.getAsJsonArray(config.equals("cabin") ? "mixins" : "client");
+                assertFalse(entries.isEmpty(), file);
+                for (var name : entries) {
+                    String path = directory + name.getAsString() + ".class";
+                    assertNotNull(jar.getJarEntry(path), path);
+                }
+            }
         }
     }
 

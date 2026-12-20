@@ -12,11 +12,15 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 试飞
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.8.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.9.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
 
-**G0 移动试验舱**　在新建的超平坦创造测试世界输入 `/starship g0 spawn`。用 `/starship g0 line` 试飞，用 `/starship g0 rig` 安装设备。进入试验舱后直接用 WASD 和空格走跳。详见[试玩、原理与验收记录](docs/g0-acceptance.md)。以下两艘旧舰保留原来的驾驶和客舱模式。
+**Alpha.9 先试移动舱**　在超平坦创造测试世界里输入 `/starship g0 spawn`，再输入 `/starship g0 orbit`。用 WASD 走动，空格跳，按住 Shift 潜行，Ctrl + W 冲刺。手持石台阶、楼梯或箱子就能直接放置。输入 `/starship g0 help` 查看按键，`/starship g0 leave` 离舱。详见[试飞步骤、设备范围与实测记录](docs/g0-8-acceptance.md)。
 
-> 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。多人专服与光影兼容性仍待验证。
+> 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。试验舱已在本机双客户端专服验证。公网、光影与大型整合包仍待验证。
+
+### 白昼号与冈格尼尔级
+
+这两艘舰沿用原来的驾驶席和乘客模式，Shift 用于离舰。下列命令与装修规则适用于它们。
 
 1. 在开阔高空用 `/starship spawn gungnir` 生成全长 120 格的冈格尼尔级，舰体中心在前方 38.5 格、上方 18 格处。建议视距至少 10 个区块。使用 `/starship spawn` 或 `/starship spawn daylight` 生成白昼号，中心在前方 26 格、上方 4 格处。
 2. 输入 `/starship pilot` 进入 64 格内最近一艘星舰的驾驶席。W / S 前进和倒车，A / D 平转，空格上升，X 下降，B 紧急制动。松开后逐渐悬停。X 和 B 可以在按键设置的“星舰”分组修改。
@@ -71,7 +75,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 | --- | --- |
 | [core](core/src/main/java/dev/starship/core) | 独立 Java 21 核心，定义舰型、飞行、舱内空间、乘员和固定步长模拟 |
 | [cruise](cruise/src/main/java/dev/starship/cruise) | 独立 Java 21 巡航模块，定义推进参数、航程阶段和区块范围，仅引用核心几何类型 |
-| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块，验证甲板上固定点随舰移动的计算。当前尚未接入游戏 |
+| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块。G0 使用它计算脚底位置、支撑、碰撞、视线、按键预测和航线 |
 | [src/main](src/main/java/dev/starship) | NeoForge 注册、实体、世界查询、指令、网络、权限和存档 |
 | [src/client](src/client/java/dev/starship/client) | 按键、模型解析和绘制，独立编译 |
 | [core/src/test](core/src/test/java/dev/starship/core) 与 [src/test](src/test/java/dev/starship) | 规则、存档、网络、架构和交付包检查 |
@@ -82,9 +86,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 ## 已知边界
 
 - 常规飞行用整舰扫过的轴对齐包围盒检查地形。障碍物或区块未加载时可能提前制动。生成和巡航到站时检查附近舰船，常规飞行没有舰船间精确碰撞。暂不支持跨维度航行或高速时与沿途方块交互。
-- 舱内位移与跳跃基于乘客机制。需要命令登舰，不能从外部直接踩上模型，不能站在装饰顶面。白昼号开放一层，冈格尼尔级开放四层。
-- 保留初版的实体 ID、指令、网络字段和版本 1 装修存档。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
-- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。装修变更会同步整张小表。当前没有多人专服、跨版本完整世界迁移、光影兼容或长期性能实测结论。
+- 白昼号与冈格尼尔级的舱内位移与跳跃基于乘客机制。需要命令登舰，不能从外部直接踩上模型，不能站在装饰顶面。白昼号开放一层，冈格尼尔级开放四层。
+- 保留两艘旧舰的实体 ID、指令和版本 1 装修存档。试验舱在 Alpha.9 更新网络协议，客户端与服务端需要一起升级。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
+- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。装修变更会同步整张小表。两艘旧舰的光影兼容和多人长期负载仍待验证。本轮设备、存档迁移与专服数据只覆盖 G0 试验舱。
 
 ## 构建与验证
 
@@ -102,6 +106,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 | 任务 | 用途 |
 | --- | --- |
+| `.\gradlew.bat -Psmoke -Pg0=motion runClient` | 在新测试世界验证转弯、走跳、镜头、F5 和按键预测 |
+| `.\gradlew.bat -Psmoke -Pg0=course runClient` | 在飞行中放置上半砖、合并台阶、走低通道、上下楼梯 |
+| `.\gradlew.bat -Psmoke -Pg0=workshop runClient` | 从空舱搭建箱子、漏斗和熔炉，检查菜单、加工与休眠恢复 |
 | `.\gradlew.bat checkFlight` | 检查核心、巡航与移动空间三个 Java 模块的测试和依赖边界，无需启动游戏 |
 | `.\gradlew.bat :moving-space:check` | 单独运行移动空间的随动测试、编译与运行时依赖检查、独立 JAR 架构测试 |
 | `.\gradlew.bat build` | 编译全部源集，运行核心与平台测试，检查实际 JAR。模组产物位于 `build/libs` |

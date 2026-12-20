@@ -3,6 +3,7 @@ package dev.starship.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.starship.cabin.CabinEntity;
+import dev.starship.space.cabin.CellShape;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -19,6 +20,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
@@ -78,7 +80,16 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
         cabin.blocks().forEach((cell, state) -> {
             stack.pushPose();
             stack.translate(cell.x() - .5, cell.y(), cell.z());
-            blocks.renderSingleBlock(state, stack, buffers, inside, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+            var machine = state.hasBlockEntity() ? cabin.visual(cell) : null;
+            var renderer = machine == null ? null : Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(machine);
+            int emission = state.getLightEmission(cabin.level(), machine == null ? cabin.blockPosition() : machine.getBlockPos());
+            int lightAtCell = LightTexture.pack(Math.max(13, emission), LightTexture.sky(light));
+            if (renderer == null || state.getRenderShape() == RenderShape.MODEL) {
+                var model = machine == null ? ModelData.EMPTY : machine.getModelData();
+                blocks.renderSingleBlock(state, stack, buffers, lightAtCell, OverlayTexture.NO_OVERLAY, model, null);
+            }
+            if (renderer != null)
+                renderer.render(machine, partial, stack, buffers, lightAtCell, OverlayTexture.NO_OVERLAY);
             stack.popPose();
         });
         var glass = buffers.getBuffer(RenderType.entityTranslucentCull(WHITE));
@@ -91,11 +102,13 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
         var mc = Minecraft.getInstance();
         var p = mc.player;
         if (p == null || mc.options.hideGui || mc.screen != null || !cabin.contains(p)) return;
-        var preview = cabin.preview(p);
+        var preview = cabin.preview(p, mc.options.keyShift.isDown());
         if (preview == null) return;
-        var box = preview.bounds();
-        var aabb = new AABB(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ());
-        LevelRenderer.renderLineBox(stack, buffers.getBuffer(RenderType.lines()), aabb.inflate(.003),
-                preview.placement() ? .15f : .98f, .87f, 1f, .94f);
+        var lines = buffers.getBuffer(RenderType.lines());
+        for (var part : preview.shape().outline()) {
+            var box = CellShape.translate(preview.cell(), part);
+            var aabb = new AABB(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ());
+            LevelRenderer.renderLineBox(stack, lines, aabb.inflate(.003), preview.placement() ? .15f : .98f, .87f, 1f, .94f);
+        }
     }
 }

@@ -57,21 +57,24 @@ final class EdgeSmoke {
             }
             case 34 -> {
                 var hit = c.look(p, 0, 90);
-                PacketDistributor.sendToServer(new CabinInput(c.getId(), c.epoch(), 0, 0, 90, CabinInput.USE,
+                PacketDistributor.sendToServer(new CabinInput(c.getId(), c.epoch(), c.session(p), 0, 0, 0, 90, CabinInput.USE,
                         CabinInput.code(hit.block()), Deck.index(new Cell(2, 0, 3)), c.revision()));
             }
             case 43 -> {
                 check(c.blocks().isEmpty(), "spoofed cell accepted");
                 CabinSmoke.click(mc, c, 0, 0, 0, CabinInput.USE);
-                check(c.preview(p) != null && c.preview(p).placement(), "placement guide");
+                check(c.preview(p, false) != null && c.preview(p, false).placement(), "placement guide");
             }
             case 55 -> {
                 check(c.blocks().get(new Cell(0, 0, 0)).is(Blocks.IRON_BLOCK), "preview mismatch");
                 straight(mc, c);
                 mc.options.keyUp.setDown(true);
+            }
+            case 59 -> {
+                check(c.supported(p) && Math.abs(c.feet(p).z() + .873) < .005, "bad run-up " + c.feet(p));
                 mc.options.keyJump.setDown(true);
             }
-            case 59 -> mc.options.keyJump.setDown(false);
+            case 62 -> mc.options.keyJump.setDown(false);
             case 65 -> mc.options.keyUp.setDown(false);
             case 80 -> {
                 check(sawJump, "no airborne tick");

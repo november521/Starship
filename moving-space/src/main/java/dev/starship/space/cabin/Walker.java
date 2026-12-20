@@ -2,84 +2,186 @@ package dev.starship.space.cabin;
 
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Point;
+import dev.starship.space.cabin.Deck.Axis;
 
-/** One independent body in a rigid cabin. Movement is bounded per tick, not supplied by the client. */
+/** Deterministic movement in metres per game tick, shared by player prediction and the server. */
 public final class Walker {
-    public static final double RADIUS = .3, HEIGHT = 1.8;
-    public static final int FORWARD = 1, BACK = 2, LEFT = 4, RIGHT = 8, JUMP = 16;
-    private final double radius, size;
-    private double x, y, z, velocity;
-    private boolean supported;
+    public static final double RADIUS = .3, HEIGHT = 1.8, CROUCH_HEIGHT = 1.5;
+    public static final int FORWARD = 1, BACK = 2, LEFT = 4, RIGHT = 8, JUMP = 16, SNEAK = 32, SPRINT = 64;
+    public static final int KEYS = FORWARD | BACK | LEFT | RIGHT | JUMP | SNEAK | SPRINT;
+    private static final double MAX_STEP = .6, EPS = 1e-7;
+    private static final double GROUND_DRAG = .6 * .91, AIR_DRAG = .91;
+    private final double radius;
+    private final boolean item;
+    private double x, y, z, vx, vy, vz, size;
+    private boolean supported, crouching, sprinting;
+    private int jumpDelay;
 
-    public Walker(Point p) { this(p, RADIUS, HEIGHT); }
+    public record State(Point feet, double vx, double vy, double vz, boolean supported,
+                        boolean crouching, boolean sprinting, int jumpDelay) {
+        public Box playerBounds() {
+            return new Box(feet.x() - RADIUS, feet.y(), feet.z() - RADIUS,
+                    feet.x() + RADIUS, feet.y() + (crouching ? CROUCH_HEIGHT : HEIGHT), feet.z() + RADIUS);
+        }
+    }
 
-    public static Walker item(Point p) { return new Walker(p, .125, .25); }
+    public Walker(Point p) { this(p, false); }
+    public static Walker item(Point p) { return new Walker(p, true); }
 
-    private Walker(Point p, double radius, double size) {
-        this.radius = radius;
-        this.size = size;
+    private Walker(Point p, boolean item) {
+        this.item = item;
+        radius = item ? .125 : RADIUS;
+        size = item ? .25 : HEIGHT;
         x = p.x();
         y = p.y();
         z = p.z();
     }
 
+    public State state() {
+        return new State(feet(), vx, vy, vz, supported, crouching, sprinting, jumpDelay);
+    }
+
+    public void restore(State state) {
+        x = state.feet.x();
+        y = state.feet.y();
+        z = state.feet.z();
+        vx = state.vx;
+        vy = state.vy;
+        vz = state.vz;
+        supported = state.supported;
+        crouching = state.crouching;
+        sprinting = state.sprinting;
+        jumpDelay = state.jumpDelay;
+        size = item ? .25 : crouching ? CROUCH_HEIGHT : HEIGHT;
+    }
+
     public Point feet() { return new Point(x, y, z); }
     public boolean supported() { return supported; }
+    public boolean crouching() { return crouching; }
+    public boolean sprinting() { return sprinting; }
 
     public Box bounds() {
         return new Box(x - radius, y, z - radius, x + radius, y + size, z + radius);
     }
 
-    private boolean standing(Deck deck) {
-        return y <= 0 || deck.obstruction(x, y - 1e-5, z, radius, size) != 0;
+    public boolean fits(Deck deck) { return deck.fits(x, y, z, radius, size); }
+
+    private double clip(Deck deck, Axis axis, double distance) {
+        return deck.clip(axis, x, y, z, radius, size, distance);
+    }
+
+    private boolean grounded(Deck deck) {
+        return vy <= 0 && (y <= EPS || clip(deck, Axis.Y, -1e-5) > -EPS);
     }
 
     public void step(Deck deck, int keys, double yaw) {
-        supported = standing(deck) && velocity <= 0;
-        if (supported && (keys & JUMP) != 0) {
-            velocity = .42;
+        if (!Double.isFinite(yaw)) throw new IllegalArgumentException("Bad yaw");
+        if (item) keys = 0;
+        supported = grounded(deck);
+        boolean wasCrouching = crouching;
+        if (!item) {
+            crouching = (keys & SNEAK) != 0 || (crouching && !deck.fits(x, y, z, radius, HEIGHT));
+            size = crouching ? CROUCH_HEIGHT : HEIGHT;
+        }
+        boolean jumping = (keys & JUMP) != 0;
+        if (!jumping) jumpDelay = 0;
+        if (jumpDelay > 0) jumpDelay--;
+        boolean launch = jumping && supported && jumpDelay == 0;
+        double drag = supported ? GROUND_DRAG : AIR_DRAG;
+        steer(keys, yaw, launch, wasCrouching);
+        if (launch) {
+            vy = .42;
+            jumpDelay = 10;
             supported = false;
         }
+        if (!supported) {
+            double up = clip(deck, Axis.Y, vy);
+            y += up;
+            if (Math.abs(up - vy) > EPS) vy = 0;
+            supported = grounded(deck);
+        }
+        if (vx != 0 || vz != 0) {
+            if (crouching && supported) trimLedge(deck);
+            horizontal(deck);
+        }
+        // Store the velocity carried into the next tick. This includes the takeoff tick's ground drag.
+        vx = residual(vx * drag);
+        vz = residual(vz * drag);
+        if (vx == 0 && vz == 0) sprinting = false;
+        supported = grounded(deck);
+        vy = supported ? 0 : (vy - .08) * .98;
+    }
+
+    private void steer(int keys, double yaw, boolean launch, boolean wasCrouching) {
         int side = bit(keys, LEFT) - bit(keys, RIGHT);
         int forward = bit(keys, FORWARD) - bit(keys, BACK);
-        if (side != 0 || forward != 0) {
-            double r = Math.toRadians(yaw);
-            double speed = .215 / Math.hypot(side, forward);
-            double dx = (side * Math.cos(r) - forward * Math.sin(r)) * speed;
-            double dz = (side * Math.sin(r) + forward * Math.cos(r)) * speed;
-            horizontal(deck, Math.clamp(x + dx, -3.5 + radius, 3.5 - radius), z);
-            horizontal(deck, x, Math.clamp(z + dz, -4 + radius, 4 - radius));
+        sprinting = (keys & SPRINT) != 0 && forward > 0 && !crouching;
+        if (side == 0 && forward == 0) return;
+        double angle = Math.toRadians(yaw);
+        double sin = Math.sin(angle), cos = Math.cos(angle);
+        // Match dry stone. The input impulse is smaller in air and never erases existing momentum.
+        // Use the previous pose for key speed, the current pose for headroom and ledge safety.
+        double acceleration = (supported ? .1 : .02) * (sprinting ? 1.3 : 1);
+        double input = .98 * (wasCrouching ? .3 : 1);
+        if (side != 0 && forward != 0) input = Math.min(input, Math.sqrt(.5));
+        double scale = input * acceleration;
+        double boost = launch && sprinting ? .2 : 0;
+        vx += side * scale * cos - (forward * scale + boost) * sin;
+        vz += side * scale * sin + (forward * scale + boost) * cos;
+    }
+
+    private static double residual(double v) { return Math.abs(v) < .003 ? 0 : v; }
+
+    private boolean beyond(Deck deck, double dx, double dz) {
+        return deck.clip(Axis.Y, x + dx, y, z + dz, radius, size, -MAX_STEP) <= -MAX_STEP + EPS;
+    }
+
+    private void trimLedge(Deck deck) {
+        if (y < MAX_STEP) return;
+        while (vx != 0 && beyond(deck, vx, 0)) vx = shrink(vx);
+        while (vz != 0 && beyond(deck, 0, vz)) vz = shrink(vz);
+        while (vx != 0 && vz != 0 && beyond(deck, vx, vz)) {
+            vx = shrink(vx);
+            vz = shrink(vz);
         }
-        if (!standing(deck) || velocity > 0) {
-            // Small substeps also keep the shorter dropped-item body from skipping a thin block.
-            int count = Math.max(1, (int) Math.ceil(Math.abs(velocity) / .125));
-            double delta = velocity / count;
-            for (int i = 0; i < count; i++) {
-                double ny = Math.clamp(y + delta, 0, Deck.HEIGHT - size);
-                double top = deck.obstruction(x, ny, z, radius, size);
-                if (top != 0) {
-                    y = delta < 0 ? top : Math.rint(y + size) - size;
-                    velocity = 0;
-                    break;
-                }
-                y = ny;
+    }
+
+    private static double shrink(double value) {
+        return Math.abs(value) <= .01 ? 0 : value - Math.copySign(.01, value);
+    }
+
+    private void horizontal(Deck deck) {
+        double x0 = x, y0 = y, z0 = z;
+        slide(deck);
+        if (supported && !item && (Math.abs(x - x0 - vx) > EPS || Math.abs(z - z0 - vz) > EPS)) {
+            // Compare a normal slide with one whole step, never one step per axis.
+            double flatX = x, flatZ = z;
+            x = x0;
+            z = z0;
+            double rise = clip(deck, Axis.Y, MAX_STEP);
+            y += rise;
+            slide(deck);
+            y += clip(deck, Axis.Y, -rise);
+            if (square(x - x0) + square(z - z0) <= square(flatX - x0) + square(flatZ - z0) + EPS) {
+                x = flatX;
+                y = y0;
+                z = flatZ;
             }
         }
-        supported = standing(deck) && velocity <= 0;
-        velocity = supported ? 0 : (y >= Deck.HEIGHT - size ? -.08 : (velocity - .08) * .98);
+        if (Math.abs(x - x0 - vx) > EPS) vx = 0;
+        if (Math.abs(z - z0 - vz) > EPS) vz = 0;
     }
 
-    private void horizontal(Deck deck, double nx, double nz) {
-        double top = deck.obstruction(nx, y, nz, radius, size);
-        if (top != 0) {
-            if (!supported || top - y > .500001 || top + size > Deck.HEIGHT
-                    || deck.obstruction(nx, top, nz, radius, size) != 0
-                    || deck.obstruction(x, top, z, radius, size) != 0) return;
-            y = top;
+    private void slide(Deck deck) {
+        if (Math.abs(vx) >= Math.abs(vz)) {
+            x += clip(deck, Axis.X, vx);
+            z += clip(deck, Axis.Z, vz);
+        } else {
+            z += clip(deck, Axis.Z, vz);
+            x += clip(deck, Axis.X, vx);
         }
-        x = nx;
-        z = nz;
     }
 
+    private static double square(double n) { return n * n; }
     private static int bit(int keys, int mask) { return (keys & mask) == 0 ? 0 : 1; }
 }

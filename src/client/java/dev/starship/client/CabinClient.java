@@ -3,22 +3,29 @@ package dev.starship.client;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinInput;
+import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
 import dev.starship.space.cabin.Walker;
 import dev.starship.space.motion.SpaceMotion;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.CalculateDetachedCameraDistanceEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import org.lwjgl.glfw.GLFW;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -26,23 +33,35 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
 public final class CabinClient {
+    static final KeyMapping PANEL = ClientEvents.key("panel", GLFW.GLFW_KEY_V);
     private static final Set<CabinEntity> TRACKED = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Map<Player, CrewProjection> PREVIOUS = new IdentityHashMap<>();
     private static CabinEntity current;
+    private static int sprintWindow;
+    private static boolean sprintLatched;
     private static Pose lastPose;
     private static int previous, epoch;
     private static float lastYaw, lastPitch;
+
+    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { event.register(PANEL); }
 
     @SubscribeEvent public static void joined(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide && event.getEntity() instanceof CabinEntity cabin) TRACKED.add(cabin);
     }
 
     @SubscribeEvent public static void left(EntityLeaveLevelEvent event) {
-        if (event.getLevel().isClientSide && event.getEntity() instanceof CabinEntity cabin) TRACKED.remove(cabin);
+        if (!event.getLevel().isClientSide) return;
+        if (event.getEntity() instanceof CabinEntity cabin) {
+            TRACKED.remove(cabin);
+            PREVIOUS.values().removeIf(entry -> entry.ship == cabin);
+        }
+        if (event.getEntity() instanceof Player player) PREVIOUS.remove(player);
     }
 
     @SubscribeEvent public static void unloaded(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
             TRACKED.removeIf(ship -> ship.level() == event.getLevel());
+            PREVIOUS.keySet().removeIf(p -> p.level() == event.getLevel());
             if (current != null && current.level() == event.getLevel()) current = null;
         }
     }
@@ -57,10 +76,16 @@ public final class CabinClient {
 
     @SubscribeEvent public static void pre(ClientTickEvent.Pre event) {
         var mc = Minecraft.getInstance();
-        if (active() != null) return;
+        var aboard = active();
+        while (PANEL.consumeClick()) {
+            if (aboard != null && mc.screen == null) mc.setScreen(new CabinPanel(aboard));
+        }
+        if (aboard != null) return;
         current = null;
         lastPose = null;
         previous = -1;
+        sprintWindow = 0;
+        sprintLatched = false;
         if (mc.player != null && mc.level != null && !mc.player.isPassenger()) {
             for (var cabin : TRACKED) {
                 if (cabin.level() == mc.level && cabin.contains(mc.player)) { current = cabin; break; }
@@ -69,26 +94,26 @@ public final class CabinClient {
     }
 
     @SubscribeEvent public static void movement(MovementInputUpdateEvent event) {
-        if (active() == null || event.getEntity() != Minecraft.getInstance().player) return;
+        var cabin = active();
+        if (cabin == null || event.getEntity() != Minecraft.getInstance().player) return;
         var in = event.getInput();
         in.forwardImpulse = in.leftImpulse = 0;
-        in.jumping = in.shiftKeyDown = in.up = in.down = in.left = in.right = false;
+        in.jumping = in.up = in.down = in.left = in.right = false;
+        in.shiftKeyDown = (Minecraft.getInstance().screen == null && Minecraft.getInstance().options.keyShift.isDown())
+                || !cabin.standingFits(event.getEntity());
     }
 
     @SubscribeEvent public static void after(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || TRACKED.isEmpty()) return;
+        PREVIOUS.entrySet().removeIf(e -> !e.getValue().ship.contains(e.getKey()) || e.getKey().isRemoved());
         // Vanilla smooths remote player packets on a different clock from the cabin.
         // Finish the tick in the same reference frame for *all* visible crew, including onlookers.
         for (var ship : TRACKED) {
             if (ship.level() != mc.level || ship.isRemoved()) continue;
             for (var other : mc.level.players()) {
                 if (other == mc.player || other.isPassenger() || !ship.contains(other)) continue;
-                var pos = ship.pose().world(ship.feet(other));
-                boolean discontinuity = other.distanceToSqr(pos.x(), pos.y(), pos.z()) > 16;
-                other.setPos(pos.x(), pos.y(), pos.z());
-                other.setOnGround(ship.supported(other));
-                if (discontinuity) other.setOldPosAndRot();
+                project(ship, other);
             }
         }
         var cabin = active();
@@ -100,22 +125,53 @@ public final class CabinClient {
             p.setYRot(p.getYRot() + turn);
             p.yRotO += turn;
         }
-        var at = pose.world(cabin.feet(p));
-        p.setPos(at.x(), at.y(), at.z());
-        p.setDeltaMovement(Vec3.ZERO);
-        p.setOnGround(cabin.supported(p));
-        p.resetFallDistance();
-        if (lastPose == null || epoch != cabin.epoch()) p.setOldPosAndRot();
-        lastPose = pose;
         send(cabin, CabinInput.MOVE);
+        project(cabin, p);
+        lastPose = pose;
+    }
+
+    public static boolean projected(Player player) {
+        var projection = PREVIOUS.get(player);
+        return projection != null && projection.applies(projection.ship, player);
+    }
+
+    private static void project(CabinEntity ship, Player player) {
+        var projection = PREVIOUS.get(player);
+        if (projection == null || !projection.applies(ship, player)) {
+            projection = new CrewProjection(ship, player);
+            PREVIOUS.put(player, projection);
+        }
+        projection.update(player);
+    }
+
+    @SubscribeEvent public static void camera(ViewportEvent.ComputeCameraAngles event) {
+        var cabin = active();
+        if (cabin == null || event.getCamera().getEntity() != Minecraft.getInstance().player
+                || lastPose == null || cabin.epoch() != epoch) return;
+        // LocalPlayer normally displays mouse yaw immediately. Interpolate only the platform's turn.
+        float turn = Mth.wrapDegrees(cabin.heading() - cabin.yRotO);
+        event.setYaw(event.getYaw() - turn * (1f - (float) event.getPartialTick()));
+    }
+
+    @SubscribeEvent public static void thirdPerson(CalculateDetachedCameraDistanceEvent event) {
+        var ship = active();
+        var camera = event.getCamera();
+        float scale = event.getEntityScalingFactor();
+        if (ship == null || camera.getEntity() != Minecraft.getInstance().player || scale <= 0) return;
+        float f = camera.getPartialTickTime();
+        double yaw = Mth.rotLerp(f, ship.yRotO, ship.heading());
+        var pose = new Pose(Mth.lerp(f, ship.xOld, ship.getX()), Mth.lerp(f, ship.yOld, ship.getY()),
+                Mth.lerp(f, ship.zOld, ship.getZ()), yaw);
+        var pos = camera.getPosition();
+        var eye = pose.local(new Point(pos.x, pos.y, pos.z));
+        double d = ship.cameraDistance(eye, camera.getYRot() - yaw, camera.getXRot(), event.getDistance() * scale);
+        event.setDistance((float) (d / scale));
     }
 
     @SubscribeEvent public static void click(InputEvent.InteractionKeyMappingTriggered event) {
         var cabin = active();
         if (cabin == null || (!event.isUseItem() && !event.isAttack())) return;
-        var p = Minecraft.getInstance().player;
-        var hit = cabin.look(p, p.getYRot() - cabin.heading(), p.getXRot());
-        if (!cabin.handles(p, hit, event.isUseItem())) return;
+        // Do not let an unsupported item click through the hull into terrain.
         event.setCanceled(true);
         event.setSwingHand(true);
         if (event.getHand() == InteractionHand.MAIN_HAND)
@@ -133,14 +189,37 @@ public final class CabinClient {
             if (mc.options.keyLeft.isDown()) keys |= Walker.LEFT;
             if (mc.options.keyRight.isDown()) keys |= Walker.RIGHT;
             if (mc.options.keyJump.isDown()) keys |= Walker.JUMP;
+            if (mc.options.keyShift.isDown()) keys |= CabinInput.SECONDARY;
         }
         float yaw = Mth.wrapDegrees(p.getYRot() - cabin.heading()), pitch = p.getXRot();
-        if (action == CabinInput.MOVE && epoch == cabin.epoch() && previous == keys
-                && Math.abs(yaw - lastYaw) < .001 && pitch == lastPitch && p.tickCount % 5 != 0) return;
+        int sequence = action == CabinInput.MOVE ? 0 : cabin.latestInput(p);
+        if (action == CabinInput.MOVE) {
+            if (sprintWindow > 0) sprintWindow--;
+            if (mc.screen != null || (keys & (Walker.SNEAK | Walker.BACK)) != 0) {
+                sprintWindow = 0;
+                sprintLatched = false;
+            } else if ((keys & Walker.FORWARD) == 0) {
+                sprintLatched = false;
+            } else {
+                if ((previous & Walker.FORWARD) == 0) {
+                    sprintLatched = sprintWindow > 0;
+                    sprintWindow = sprintLatched ? 0 : 7;
+                }
+                if (mc.options.keySprint.isDown()) sprintLatched = true;
+                if (sprintLatched) keys |= Walker.SPRINT;
+            }
+            var state = cabin.motion(p);
+            boolean moving = keys != 0 || previous != 0 || !state.supported() || state.sprinting()
+                    || state.crouching() || state.vx() != 0 || state.vy() != 0 || state.vz() != 0 || state.jumpDelay() != 0;
+            if (moving) sequence = cabin.predict(p, keys, yaw);
+            else if (epoch == cabin.epoch() && Math.abs(yaw - lastYaw) < .001 && pitch == lastPitch
+                    && p.tickCount % 5 != 0) return;
+        }
         var hit = action == CabinInput.MOVE ? null : cabin.look(p, yaw, pitch);
-        PacketDistributor.sendToServer(new CabinInput(cabin.getId(), cabin.epoch(), keys, yaw, pitch, action,
+        PacketDistributor.sendToServer(new CabinInput(cabin.getId(), cabin.epoch(), cabin.session(p), sequence, keys, yaw, pitch, action,
                 hit == null ? 255 : CabinInput.code(hit.block()), hit == null ? 255 : CabinInput.code(hit.adjacent()),
                 cabin.revision()));
+        if (action != CabinInput.MOVE) return;
         previous = keys;
         epoch = cabin.epoch();
         lastYaw = yaw;

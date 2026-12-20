@@ -15,11 +15,23 @@ import net.minecraft.util.Mth;
 
 final class CabinCommands {
     static LiteralArgumentBuilder<CommandSourceStack> tree() {
-        var node = Commands.literal("g0");
-        for (String action : List.of("spawn", "fixed", "board", "leave", "line", "orbit", "stop", "rig",
+        var node = Commands.literal("g0").executes(ctx -> help(ctx.getSource()));
+        node.then(Commands.literal("help").executes(ctx -> help(ctx.getSource())));
+        for (String action : List.of("spawn", "fixed", "board", "leave", "line", "orbit", "stop", "course", "rig",
                 "load", "transfer", "cancel", "status"))
             node.then(Commands.literal(action).executes(ctx -> run(ctx.getSource(), action)));
         return node;
+    }
+
+    private static int help(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.translatable("starship.g0.help.enter", Component.keybind("key.starship.panel")), false);
+        source.sendSuccess(() -> Component.translatable("starship.g0.help.walk", Component.keybind("key.jump"),
+                Component.keybind("key.sneak"), Component.keybind("key.sprint"), Component.keybind("key.forward")), false);
+        source.sendSuccess(() -> Component.translatable("starship.g0.help.build", Component.keybind("key.use"),
+                Component.keybind("key.sneak"), Component.keybind("key.attack")), false);
+        source.sendSuccess(() -> Component.translatable("starship.g0.help.flight"), false);
+        source.sendSuccess(() -> Component.translatable("starship.g0.help.rig"), false);
+        return 1;
     }
 
     private static int run(CommandSourceStack source, String action) throws CommandSyntaxException {
@@ -42,13 +54,24 @@ final class CabinCommands {
                     .min(Comparator.comparingDouble(p::distanceToSqr)).orElse(null);
             success = ship != null && ship.board(p);
         } else if (ship != null && action.equals("status")) {
-            source.sendSuccess(Component.literal("G0  " + ship.getStringUUID() + "  " + ship.feet(p)
-                    + "  ground=" + ship.supported(p) + "  room=" + ship.activeRoom()
-                    + "  epoch=" + ship.epoch())::copy, false);
+            var body = ship.motion(p);
+            var pos = body.feet();
+            var feet = String.format(java.util.Locale.ROOT, "%.3f, %.3f, %.3f", pos.x(), pos.y(), pos.z());
+            var movement = !body.supported() ? "air" : body.crouching() ? "sneak" : body.sprinting() ? "sprint"
+                    : body.vx() != 0 || body.vz() != 0 ? "walk" : "still";
+            var status = Component.translatable("starship.g0.status", ship.getStringUUID(), feet,
+                    Component.translatable("starship.g0.state." + movement), ship.blocks().size(), ship.epoch());
+            source.sendSuccess(() -> status, false);
             return 1;
         } else success = ship != null && ship.control(p, action);
+        if (!success && ship != null && action.equals("course")) {
+            source.sendFailure(Component.translatable("starship.g0.course_blocked"));
+            return 0;
+        }
         if (success) {
-            source.sendSuccess(() -> Component.translatable("starship.g0." + action), false);
+            source.sendSuccess(() -> action.equals("spawn") || action.equals("fixed") || action.equals("board")
+                    ? Component.translatable("starship.g0." + action, Component.keybind("key.starship.panel"))
+                    : Component.translatable("starship.g0." + action), false);
             return 1;
         }
         source.sendFailure(Component.translatable("starship.g0.failed"));

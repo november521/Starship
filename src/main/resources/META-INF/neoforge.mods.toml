@@ -8,6 +8,10 @@ config="starship.cabin.mixins.json"
 [[mixins]]
 config="starship.client.mixins.json"
 
+[[mixins]]
+config="starship.create.mixins.json"
+requiredMods=["create", "flywheel"]
+
 [[mods]]
 modId="starship"
 version="${version}"

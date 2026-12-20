@@ -1,5 +1,6 @@
 package dev.starship.cabin;
 
+import dev.starship.space.cabin.CabinAddress;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -34,15 +35,21 @@ final class RoomIndex extends SavedData {
         return data;
     }
 
-    ChunkPos find(UUID owner, boolean create) {
+    int allocate(UUID owner) {
         Integer slot = rooms.get(owner);
         if (slot == null) {
-            if (!create || rooms.size() >= 1_000_000) return null;
+            if (rooms.size() >= CabinAddress.CAPACITY) return -1;
             slot = rooms.size();
             rooms.put(owner, slot);
             setDirty();
         }
-        // A radius-two region ticket must not keep a neighbouring rig ticking.
+        return slot;
+    }
+
+    /** Alpha.8 only. Never allocate a new vanilla workshop ticket for an unrecognized UUID. */
+    ChunkPos legacy(UUID owner) {
+        Integer slot = rooms.get(owner);
+        if (slot == null) return null;
         return new ChunkPos(32 + (slot % 1000) * 8, 32 + (slot / 1000) * 8);
     }
 }

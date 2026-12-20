@@ -3,6 +3,9 @@
   "minVersion": "0.8",
   "package": "dev.starship.cabin.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["FurnaceAccess"],
+  "mixins": [
+    "ColumnHost", "ServerColumns", "RoomTicks", "MachineTicks",
+    "MenuTick", "MenuPackets", "MenuReach", "CabinOpeners", "HopperContents"
+  ],
   "injectors": {"defaultRequire": 1}
 }

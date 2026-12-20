@@ -43,19 +43,22 @@ public final class Samples {
         recording = true;
     }
 
-    private static double p95(long[] samples, int count) {
-        if (count == 0) throw new IllegalStateException("empty measurement");
-        Arrays.sort(samples, 0, count);
-        return samples[(int) Math.ceil(.95 * count) - 1] / 1e6;
+    private static double percentile(long[] sorted, int count, int percent) {
+        return sorted[(int) Math.ceil(percent * count / 100.0) - 1] / 1e6;
     }
 
     static void finish(Minecraft mc, String stage) throws IOException {
         recording = false;
         mc.getSingleplayerServer().submit(() -> {}).join();
         var net = mc.getConnection().getConnection();
+        if (nt == 0 || nf == 0) throw new IllegalStateException("empty measurement");
+        Arrays.sort(ticks, 0, nt);
+        Arrays.sort(frames, 0, nf);
         String line = String.format(Locale.ROOT,
-                "%s ticks=%d tickP95ms=%.4f frames=%d frameP95ms=%.4f lastRxAvg=%.1f lastTxAvg=%.1f%n",
-                stage, nt, p95(ticks, nt), nf, p95(frames, nf),
+                "%s ticks=%d tickP95ms=%.4f frames=%d frameP95ms=%.4f tickP50ms=%.4f tickP99ms=%.4f "
+                + "frameP50ms=%.4f frameP99ms=%.4f lastRxAvg=%.1f lastTxAvg=%.1f%n",
+                stage, nt, percentile(ticks, nt, 95), nf, percentile(frames, nf, 95),
+                percentile(ticks, nt, 50), percentile(ticks, nt, 99), percentile(frames, nf, 50), percentile(frames, nf, 99),
                 net.getAverageReceivedPackets(), net.getAverageSentPackets());
         Files.writeString(Path.of("timings.txt"), line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         System.out.print(line);
