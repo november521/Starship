@@ -18,10 +18,14 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -168,12 +172,28 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
         if (active && Deck.inside(cell)) dirty.set(Deck.index(cell));
     }
 
+    /** Check both halves before the first write. Native setPlacedBy cannot undo a rejected second half. */
+    private boolean obstructed(BlockPos p, BlockState state) {
+        if (!ticking(p)) return true;
+        var c = cell(p);
+        return cabin.occupied(c, CabinLayout.shape(state, this, c));
+    }
+
+    private boolean secondHalfBlocked(BlockPos p, BlockState state) {
+        if (state.getBlock() instanceof BedBlock && state.getValue(BedBlock.PART) == BedPart.FOOT)
+            return obstructed(p.relative(state.getValue(BedBlock.FACING)), state.setValue(BedBlock.PART, BedPart.HEAD));
+        var half = BlockStateProperties.DOUBLE_BLOCK_HALF;
+        return state.hasProperty(half) && state.getValue(half) == DoubleBlockHalf.LOWER
+                && obstructed(p.above(), state.setValue(half, DoubleBlockHalf.UPPER));
+    }
+
     @Override public BlockState setBlockState(BlockPos p, BlockState state, boolean moving) {
         if (!ticking(p)) return null;
         if (!getLevel().isClientSide && !state.isAir()) {
             if (!CabinLayout.allowed(state)) return null;
-            var cell = cell(p);
-            if (state != getBlockState(p) && cabin.occupied(cell, CabinLayout.shape(state, this, cell))) return null;
+            var current = getBlockState(p);
+            if (state != current && (obstructed(p, state)
+                    || !current.is(state.getBlock()) && secondHalfBlocked(p, state))) return null;
         }
         var old = super.setBlockState(p, state, moving);
         if (old != null && !getLevel().isClientSide) mark(p);

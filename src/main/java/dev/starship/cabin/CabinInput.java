@@ -14,7 +14,7 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 /** Aiming and key intent, never an accepted position. The cell hint can veto a stale click only. */
 public record CabinInput(int entity, int epoch, int session, int sequence, int keys, float yaw, float pitch,
                          int action, int block, int adjacent, int revision) implements CustomPacketPayload {
-    static final String VERSION = "5";
+    static final String VERSION = "6";
     public static final int MOVE = 0, USE = 1, BREAK = 2, SECONDARY = Walker.SNEAK;
     private static final Type<CabinInput> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cabin"));
     private static final StreamCodec<FriendlyByteBuf, CabinInput> CODEC = StreamCodec.of(

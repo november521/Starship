@@ -144,11 +144,12 @@ final class CabinInterior {
         }
         // Some machines look up neighbours while applying their update tag.
         for (var edit : msg.changes()) {
-            layout.put(edit.cell(), edit.state(), mirror);
             if (edit.visual() == null) continue;
             var machine = visual(edit.cell());
             if (machine != null) machine.handleUpdateTag(edit.visual(), ship.registryAccess());
         }
+        // A block's shape may depend on its own and its neighbours' block entity data.
+        for (var edit : msg.changes()) layout.put(edit.cell(), edit.state(), mirror);
     }
 
     BlockEntity visual(Cell cell) {

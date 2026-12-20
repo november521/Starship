@@ -59,6 +59,15 @@ public final class CabinMenus {
         }
     }
 
+    /** Only a validated interaction may project its own storage address through the real border. */
+    public static boolean withinBorder(net.minecraft.world.level.border.WorldBorder border, BlockPos pos) {
+        var scope = CURRENT.get();
+        if (scope == null || scope.column.getLevel().getWorldBorder() != border || !scope.column.ticking(pos))
+            return false;
+        var world = scope.column.world(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        return border.isWithinBounds(world.x(), world.z());
+    }
+
     /** This is called only for storage addresses during a validated use or stillValid call. */
     public static boolean reachable(Player player, BlockPos pos, double padding) {
         var context = CURRENT.get();

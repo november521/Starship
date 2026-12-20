@@ -1,6 +1,7 @@
 // Opt-in client integration test. Never add these classes to the main source set.
 def scenario = providers.gradleProperty('g0').getOrElse('')
-def smokeDir = layout.buildDirectory.dir(scenario in ['panel', 'profile', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+def smokeDir = layout.buildDirectory.dir(scenario in ['freedom', 'unlisted', 'panel', 'profile', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+if (scenario in ['freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
 if (scenario == 'machines-reload') smokeDir = layout.buildDirectory.dir('smoke-machines')
 if (scenario == 'reload' && providers.gradleProperty('replay').isPresent())
     smokeDir = layout.buildDirectory.dir(providers.gradleProperty('replay').get() in ['alpha8', 'retired'] ? 'smoke-alpha8' : 'smoke-replay')
@@ -40,7 +41,7 @@ enableVsync:false
 tutorialStep:none
 soundCategory_master:0.0
 '''
-            if (scenario in ['panel', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
+            if (scenario in ['freedom', 'unlisted', 'panel', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
         }
         new File(dir,'result.txt').text = 'RUNNING'
         if (scenario == 'profile') new File(dir, 'timings.txt').text = ''

@@ -41,6 +41,21 @@ class DeckTest {
         assertEquals(new Cell(0, 1, 0), deck.ray(new Point(0, 1.6, .5), 0, 90, 5).adjacent());
     }
 
+    @Test void aTallFenceCannotBeJumpedThroughOrIgnoredByTheCamera() {
+        var fence = new Cell(0, 0, 0);
+        deck.set(fence, new CellShape(CellShape.prism(0, 1.5).solid(), CellShape.FULL.outline()));
+        assertFalse(deck.fits(0, 1.1, .5, .3, 1.5));
+        assertTrue(deck.fits(0, 1.5, .5, .3, 1.5));
+        assertEquals(.2, deck.clip(Deck.Axis.Z, 0, 1.01, -.5, .3, 1.8, 1), 1e-8);
+        assertEquals(.86, deck.cameraDistance(new Point(0, 1.27, -1), 180, 0, 4), 1e-8);
+        assertNull(deck.ray(new Point(0, 1.27, -1), 0, 0, 2));
+        deck.set(fence, CellShape.prism(0, 1.5));
+        assertEquals(fence, deck.ray(new Point(0, 1.27, -1), 0, 0, 2).block());
+        deck.set(fence, CellShape.EMPTY);
+        assertTrue(deck.fits(0, 1.1, .5, .3, 1.5));
+        assertNull(deck.ray(new Point(0, 1.27, -1), 0, 0, 2));
+    }
+
     @Test void walkAcrossSlabAndDropWhenRemoved() {
         Cell c = new Cell(0, 0, 0);
         deck.set(c, .5);

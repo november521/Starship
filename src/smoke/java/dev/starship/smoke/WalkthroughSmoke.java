@@ -34,7 +34,7 @@ final class WalkthroughSmoke {
         if (!condition) throw new IllegalStateException("Walkthrough tick " + tick + " " + reason);
     }
 
-    private static void markers(ServerLevel level) {
+    static void markers(ServerLevel level) {
         // Ground references stay safely outside the radius-60 flight path.
         for (int i = 0; i < 32; i++) {
             double a = i * Math.PI / 16;

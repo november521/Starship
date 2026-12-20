@@ -49,7 +49,7 @@ public final class WorkshopChecks {
                 check(!level.isInWorldBounds(wall) && level.isInWorldBounds(room.pos(RECEIVER))
                         && !Level.isInSpawnableBounds(room.pos(RECEIVER)), "bounds escape");
                 check(!pilot.canInteractWithBlock(room.pos(Workshop.CARGO), 5), "permanent reach extension");
-                check(!level.setBlockAndUpdate(room.pos(RECEIVER), Blocks.TNT.defaultBlockState()), "unapproved block");
+                check(!level.setBlockAndUpdate(room.pos(RECEIVER), Blocks.TNT.defaultBlockState()), "world-effect block");
                 check(level.setBlockAndUpdate(room.pos(RECEIVER), Blocks.HOPPER.defaultBlockState()), "hopper");
                 check(level.setBlockAndUpdate(room.pos(DROPPER), Blocks.DROPPER.defaultBlockState()
                         .setValue(DispenserBlock.FACING, Direction.SOUTH)), "dropper");

@@ -56,7 +56,7 @@ public final class CabinEntity extends Entity {
     private UUID pilot;
     private Vec3 target;
 
-    private record Click(CabinInput input, ItemStack held) {}
+    private record Click(CabinInput input, ItemStack held, ItemStack offhand) {}
 
     private static final class Member {
         final ServerPlayer player;
@@ -358,13 +358,15 @@ public final class CabinEntity extends Entity {
         var hit = look(p, p.getYRot() - heading(), p.getXRot());
         if (hit == null) return null;
         var material = CabinLayout.material(p.getMainHandItem());
-        if (material != null && (secondary || !CabinLayout.device(layout.view.get(hit.block())))) {
+        if (p.getMainHandItem().isEmpty()) material = CabinLayout.material(p.getOffhandItem());
+        var clicked = layout.view.get(hit.block());
+        if (material != null && (secondary || clicked == null || !clicked.hasBlockEntity())) {
             var placement = layout.placement(hit, material);
             if (placement == null) return null;
             var target = placement.cell();
             var state = CabinInteraction.previewState(interior, p, hit, placement.state(), p.getYRot() - heading());
             if (state == null) return null;
-            var shape = CabinLayout.shape(state, null, target);
+            var shape = CabinLayout.shape(state, interior.column(), target);
             if (level().isClientSide ? view.occupied(target, shape) : occupied(target, shape)) return null;
             return new Preview(target, shape, true);
         }
@@ -408,7 +410,7 @@ public final class CabinEntity extends Entity {
         // never for a future sequence supplied by the client.
         if (input.sequence() != 0 && input.sequence() != m.inputs.acknowledged()) {
             if (m.inputs.pending(input.sequence())) {
-                m.deferred = new Click(input, p.getMainHandItem().copy());
+                m.deferred = new Click(input, p.getMainHandItem().copy(), p.getOffhandItem().copy());
                 m.lastClick = tickCount;
             }
             return;
@@ -426,7 +428,8 @@ public final class CabinEntity extends Entity {
         m.deferred = null;
         if (m.inputs.acknowledged() == input.sequence() && input.epoch() == epoch() && !travelling()
                 && input.revision() == revision() && valid(m) && player.containerMenu == player.inventoryMenu
-                && ItemStack.matches(click.held(), player.getMainHandItem())) interact(player, input);
+                && ItemStack.matches(click.held(), player.getMainHandItem())
+                && ItemStack.matches(click.offhand(), player.getOffhandItem())) interact(player, input);
     }
 
     private void interact(ServerPlayer p, CabinInput input) {

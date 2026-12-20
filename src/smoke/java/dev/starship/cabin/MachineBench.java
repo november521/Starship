@@ -71,7 +71,7 @@ public final class MachineBench {
     public void verifyLayout() {
         var room = cabin.workshop();
         for (var c : List.of(MOTOR, MILL, SMELTER, CHARGER, POWER)) {
-            if (room.machine(c) == null || room.machine(c).isRemoved() || !CabinLayout.device(room.state(c)))
+            if (room.machine(c) == null || room.machine(c).isRemoved() || !room.state(c).hasBlockEntity())
                 throw new IllegalStateException("Missing machine " + c + " " + room.state(c));
             System.out.println("G0 real machine " + c + " " + room.state(c) + " " + room.machine(c).getClass().getName());
         }

@@ -52,7 +52,7 @@
   "starship.g0.arrived": "Arrived and synchronized.",
   "starship.g0.blocked": "Path blocked or destination unavailable. Stopped.",
   "starship.g0.slow": "Arrived. Some clients did not confirm in time.",
-  "starship.g0.unsupported": "Unsupported cabin item. Try a chest, hopper or furnace.",
+  "starship.g0.unsupported": "This action affects the outside world or is restricted by a data pack.",
   "starship.g0.empty_first": "Empty the machine before removing it.",
   "starship.g0.failed": "Check membership, pilot authority, clearance, rig space and active route.",
   "entity.starship.daylight": "Daylight",

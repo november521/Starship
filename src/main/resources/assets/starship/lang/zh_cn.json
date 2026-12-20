@@ -52,7 +52,7 @@
   "starship.g0.arrived": "已抵达，乘员同步完成。",
   "starship.g0.blocked": "航线受阻或目标未就绪，已停船。",
   "starship.g0.slow": "已抵达，部分乘员未及时确认。",
-  "starship.g0.unsupported": "该物品暂不支持在舱内使用。可试试箱子、漏斗或熔炉。",
+  "starship.g0.unsupported": "此操作涉及舱外世界或受数据包限制，暂时无法在舱内执行。",
   "starship.g0.empty_first": "请先清空设备中的物品再拆除。",
   "starship.g0.failed": "操作未执行。检查舱位、驾驶权限、上方净空、设备占位和当前航线。",
   "entity.starship.daylight": "白昼号",

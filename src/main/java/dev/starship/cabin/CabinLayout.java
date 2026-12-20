@@ -21,12 +21,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.StairBlock;
-import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -35,8 +31,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** Collision and visual state only. Machines own their inventories. */
 final class CabinLayout {
     static final int SIZE = Deck.WIDTH * Deck.LENGTH * Deck.HEIGHT;
-    private static final TagKey<Block> DEVICES = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath("starship", "cabin_devices"));
+    private static final TagKey<Block> EXCLUDED = TagKey.create(Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath("starship", "cabin_excluded"));
     final Deck deck = new Deck();
     private final Map<Cell, BlockState> cells = new HashMap<>();
     final Map<Cell, BlockState> view = Collections.unmodifiableMap(cells);
@@ -46,8 +42,6 @@ final class CabinLayout {
         var state = item.getBlock().defaultBlockState();
         return allowed(state) ? state : null;
     }
-
-    static boolean device(BlockState state) { return state != null && state.is(DEVICES); }
 
     record Placement(Cell cell, BlockState state) {}
 
@@ -70,18 +64,15 @@ final class CabinLayout {
                 return new Placement(target, adjacent.setValue(SlabBlock.TYPE, SlabType.DOUBLE));
             if (dy < 0 || dy == 0 && upperHalf) material = material.setValue(SlabBlock.TYPE, SlabType.TOP);
         }
-        return Deck.inside(target) && !cells.containsKey(target) ? new Placement(target, material) : null;
+        var clicked = cells.get(hit.block());
+        if (clicked != null && clicked.canBeReplaced()) return new Placement(hit.block(), material);
+        var adjacent = cells.get(target);
+        return Deck.inside(target) && (adjacent == null || adjacent.canBeReplaced()) ? new Placement(target, material) : null;
     }
 
+    /** A data pack may opt specific blocks out. No class, namespace, cube or machine filter. */
     static boolean allowed(BlockState state) {
-        if (!state.getFluidState().isEmpty()) return false;
-        if (device(state)) return true;
-        if (state.hasBlockEntity()) return false;
-        var block = state.getBlock();
-        if (state.getRenderShape() != RenderShape.MODEL || state.is(Blocks.BEDROCK)) return false;
-        if (block instanceof StairBlock) return BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft");
-        return block instanceof SlabBlock || ((block.getClass() == Block.class || block instanceof RotatedPillarBlock
-                || block instanceof TransparentBlock) && state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+        return !state.is(EXCLUDED);
     }
 
     /** Build the movement cache only on edits. During save load, defer mod shapes until neighbours exist. */
@@ -104,8 +95,8 @@ final class CabinLayout {
         if (shape == Shapes.block()) return CellShape.FULL.solid();
         var result = new ArrayList<Box>();
         shape.forAllBoxes((x, y, z, a, b, c) -> {
-            double x0 = Math.max(0, x), y0 = Math.max(0, y), z0 = Math.max(0, z);
-            double x1 = Math.min(1, a), y1 = Math.min(1, b), z1 = Math.min(1, c);
+            double x0 = Math.max(-1, x), y0 = Math.max(-1, y), z0 = Math.max(-1, z);
+            double x1 = Math.min(2, a), y1 = Math.min(2, b), z1 = Math.min(2, c);
             if (x0 < x1 && y0 < y1 && z0 < z1) result.add(new Box(x0, y0, z0, x1, y1, z1));
         });
         return result;
@@ -115,10 +106,12 @@ final class CabinLayout {
 
     boolean put(Cell cell, BlockState state, CabinColumn column) {
         var previous = cells.getOrDefault(cell, Blocks.AIR.defaultBlockState());
-        if (previous == state) return false;
+        if (previous == state && (state.isAir() || column == null)) return false;
+        var next = shape(state, column, cell);
+        if (previous == state && next.equals(deck.shape(cell))) return false;
         if (state.isAir()) cells.remove(cell);
         else cells.put(cell, state);
-        deck.set(cell, shape(state, column, cell));
+        deck.set(cell, next);
         return true;
     }
 

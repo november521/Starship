@@ -12,6 +12,9 @@ public final class Deck {
     enum Axis { X, Y, Z, OVERLAP }
     private final CellShape[] shapes = new CellShape[WIDTH * HEIGHT * LENGTH];
 
+    private int extendedSolids;
+    private int extendedOutlines;
+
     public Deck() { Arrays.fill(shapes, CellShape.EMPTY); }
 
     public static boolean inside(Cell c) {
@@ -34,7 +37,15 @@ public final class Deck {
     }
 
     public void set(Cell c, CellShape shape) {
-        shapes[index(c)] = java.util.Objects.requireNonNull(shape);
+        int i = index(c);
+        var old = shapes[i];
+        if (old == shape) return;
+        java.util.Objects.requireNonNull(shape);
+        if (CellShape.extendsCell(old.solid())) extendedSolids--;
+        if (CellShape.extendsCell(old.outline())) extendedOutlines--;
+        if (CellShape.extendsCell(shape.solid())) extendedSolids++;
+        if (CellShape.extendsCell(shape.outline())) extendedOutlines++;
+        shapes[i] = shape;
     }
 
     public CellShape shape(Cell c) { return shapes[index(c)]; }
@@ -65,12 +76,13 @@ public final class Deck {
         double dx = axis == Axis.X ? d : 0, dy = axis == Axis.Y ? d : 0, dz = axis == Axis.Z ? d : 0;
         double x0 = x - radius + .5, x1 = x + radius + .5;
         double y1 = y + size, z0 = z - radius, z1 = z + radius;
-        int left = Math.max(-3, floor(x0 + Math.min(0, dx) + EPS));
-        int right = Math.min(3, floor(x1 + Math.max(0, dx) - EPS));
-        int low = Math.max(0, floor(y + Math.min(0, dy) + EPS));
-        int high = Math.min(HEIGHT - 1, floor(y1 + Math.max(0, dy) - EPS));
-        int back = Math.max(-4, floor(z0 + Math.min(0, dz) + EPS));
-        int front = Math.min(3, floor(z1 + Math.max(0, dz) - EPS));
+        int halo = extendedSolids == 0 ? 0 : 1;
+        int left = Math.max(-3, -halo + floor(x0 + Math.min(0, dx) + EPS));
+        int right = Math.min(3, halo + floor(x1 + Math.max(0, dx) - EPS));
+        int low = Math.max(0, -halo + floor(y + Math.min(0, dy) + EPS));
+        int high = Math.min(HEIGHT - 1, halo + floor(y1 + Math.max(0, dy) - EPS));
+        int back = Math.max(-4, -halo + floor(z0 + Math.min(0, dz) + EPS));
+        int front = Math.min(3, halo + floor(z1 + Math.max(0, dz) - EPS));
         for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
             var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
             for (int n = 0; n < solid.size(); n++) {
@@ -121,8 +133,8 @@ public final class Deck {
             if (!inside(c)) return prev == null ? null : new Hit(c, prev,
                     new Point(eye.x() + dx * t, y + dy * t, z + dz * t));
             double next = Math.min(tx, Math.min(ty, tz));
-            if (next > t + EPS && !shape(c).outline().isEmpty()) {
-                Hit hit = intersect(c, eye, dx, dy, dz, Math.min(next, reach));
+            if (next > t + EPS && (extendedOutlines > 0 || !shape(c).outline().isEmpty())) {
+                Hit hit = nearest(c, eye, dx, dy, dz, Math.min(next, reach));
                 if (hit != null) return hit;
             }
             prev = c;
@@ -132,6 +144,32 @@ public final class Deck {
             else { k += sz; tz += 1 / Math.abs(dz); }
         }
         return null;
+    }
+
+    /** Only shapes crossing a cell boundary can occlude a face from a neighbouring voxel. */
+    private Hit nearest(Cell c, Point eye, double dx, double dy, double dz, double limit) {
+        Hit best = intersect(c, eye, dx, dy, dz, limit);
+        if (extendedOutlines == 0) return best;
+        double distance = best == null ? limit + EPS : along(best, eye, dx, dy, dz);
+        for (int j = c.y() - 1; j <= c.y() + 1; j++)
+            for (int k = c.z() - 1; k <= c.z() + 1; k++)
+                for (int i = c.x() - 1; i <= c.x() + 1; i++) {
+                    var owner = new Cell(i, j, k);
+                    if (!inside(owner) || owner.equals(c) || !CellShape.extendsCell(shape(owner).outline())) continue;
+                    var hit = intersect(owner, eye, dx, dy, dz, limit);
+                    if (hit == null) continue;
+                    double at = along(hit, eye, dx, dy, dz);
+                    if (at < distance) {
+                        best = hit;
+                        distance = at;
+                    }
+                }
+        return best;
+    }
+
+    private static double along(Hit hit, Point eye, double dx, double dy, double dz) {
+        var at = hit.contact();
+        return (at.x() - eye.x()) * dx + (at.y() - eye.y()) * dy + (at.z() - eye.z()) * dz;
     }
 
     private Hit intersect(Cell c, Point eye, double dx, double dy, double dz, double limit) {
@@ -174,12 +212,13 @@ public final class Deck {
         double d = Math.min(distance, -Math.max(entry(x, -dx, -3 + margin, 4 - margin),
                 Math.max(entry(y, -dy, margin, HEIGHT - margin), entry(z, -dz, -4 + margin, 4 - margin))));
         if (d <= 0) return 0;
-        int left = Math.max(-3, floor(x + Math.min(0, dx * d) - margin));
-        int right = Math.min(3, floor(x + Math.max(0, dx * d) + margin));
-        int low = Math.max(0, floor(y + Math.min(0, dy * d) - margin));
-        int high = Math.min(HEIGHT - 1, floor(y + Math.max(0, dy * d) + margin));
-        int back = Math.max(-4, floor(z + Math.min(0, dz * d) - margin));
-        int front = Math.min(3, floor(z + Math.max(0, dz * d) + margin));
+        int halo = extendedSolids == 0 ? 0 : 1;
+        int left = Math.max(-3, -halo + floor(x + Math.min(0, dx * d) - margin));
+        int right = Math.min(3, halo + floor(x + Math.max(0, dx * d) + margin));
+        int low = Math.max(0, -halo + floor(y + Math.min(0, dy * d) - margin));
+        int high = Math.min(HEIGHT - 1, halo + floor(y + Math.max(0, dy * d) + margin));
+        int back = Math.max(-4, -halo + floor(z + Math.min(0, dz * d) - margin));
+        int front = Math.min(3, halo + floor(z + Math.max(0, dz * d) + margin));
         for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
             var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
             for (int n = 0; n < solid.size(); n++) {

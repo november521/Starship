@@ -7,7 +7,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.StairBlock;
@@ -38,7 +40,8 @@ final class CabinInteraction {
             return material.setValue(StairBlock.FACING, Direction.fromYRot(yaw))
                     .setValue(StairBlock.HALF, top ? Half.TOP : Half.BOTTOM);
         }
-        var context = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, player.getMainHandItem(), inRoom(column, hit)) {
+        var hand = player.getMainHandItem().isEmpty() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        var context = new BlockPlaceContext(player, hand, player.getItemInHand(hand), inRoom(column, hit)) {
             @Override public Direction getHorizontalDirection() { return Direction.fromYRot(yaw); }
         };
         return stairs.getStateForPlacement(context);
@@ -46,18 +49,14 @@ final class CabinInteraction {
 
     static void use(CabinInterior interior, ServerPlayer player, Deck.Hit hit, float yaw, float pitch, boolean secondary) {
         var cell = hit.block();
-        var target = hit.adjacent();
-        if (target == null) return;
-        var material = CabinLayout.material(player.getMainHandItem());
-        boolean useBlock = !secondary && CabinLayout.device(interior.layout.view.get(cell));
-        if (material == null && !useBlock) {
-            if (!player.getMainHandItem().isEmpty())
-                player.displayClientMessage(Component.translatable("starship.g0.unsupported"), true);
+        if (hit.adjacent() == null || face(hit) == null || !interior.connect()) return;
+        var room = interior.room();
+        // Vanilla's sleep path would set a spawn point outside playable terrain.
+        if (Deck.inside(cell) && room.state(cell).getBlock() instanceof BedBlock
+                && (!secondary || player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty())) {
+            unsupported(player);
             return;
         }
-        if (!useBlock && interior.layout.placement(hit, material) == null) return;
-        if (face(hit) == null || !interior.connect()) return;
-        var room = interior.room();
         var result = inRoom(room.column, hit);
         float worldYaw = player.getYRot(), worldPitch = player.getXRot();
         boolean crouched = player.isShiftKeyDown();
@@ -66,14 +65,17 @@ final class CabinInteraction {
             player.setXRot(pitch);
             player.setShiftKeyDown(secondary);
             CabinMenus.interact(room.column.cabin, player, cell, () -> {
-                if (material == null && !player.getMainHandItem().isEmpty()) {
-                    // Allow the device to accept an item. Never invoke an arbitrary item's own world action.
-                    var state = room.state(cell);
-                    var use = state.useItemOn(player.getMainHandItem(), room.level, player, InteractionHand.MAIN_HAND, result);
-                    if (use == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION)
-                        state.useWithoutItem(room.level, player, result);
-                } else {
-                    player.gameMode.useItemOn(player, room.level, player.getMainHandItem(), InteractionHand.MAIN_HAND, result);
+                // One validated ray. Vanilla handles block-first interaction, tools, replacement,
+                // multi-block placement, cancellation hooks, sneak bypass and item components.
+                for (var hand : InteractionHand.values()) {
+                    var stack = player.getItemInHand(hand);
+                    if (hand == InteractionHand.OFF_HAND && stack.isEmpty()) break;
+                    if (stack.getItem() instanceof BlockItem item && !CabinLayout.allowed(item.getBlock().defaultBlockState())) {
+                        unsupported(player);
+                        break;
+                    }
+                    var use = player.gameMode.useItemOn(player, room.level, stack, hand, result);
+                    if (use != InteractionResult.PASS || player.containerMenu != player.inventoryMenu) break;
                 }
             });
         } finally {
@@ -82,6 +84,10 @@ final class CabinInteraction {
             player.setYRot(worldYaw);
         }
         interior.publish(false);
+    }
+
+    private static void unsupported(ServerPlayer player) {
+        player.displayClientMessage(Component.translatable("starship.g0.unsupported"), true);
     }
 
     static void destroy(CabinInterior interior, ServerPlayer player, Cell cell) {

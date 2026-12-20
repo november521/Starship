@@ -17,8 +17,16 @@ public record CellShape(List<Box> solid, List<Box> outline) {
     }
 
     private static void checkBounds(Box b) {
-        if (b.minX() < 0 || b.minY() < 0 || b.minZ() < 0 || b.maxX() > 1 || b.maxY() > 1 || b.maxZ() > 1)
-            throw new IllegalArgumentException("Shape exceeds a cell");
+        if (b.minX() < -1 || b.minY() < -1 || b.minZ() < -1 || b.maxX() > 2 || b.maxY() > 2 || b.maxZ() > 2)
+            throw new IllegalArgumentException("Shape exceeds neighbouring cells");
+    }
+
+    static boolean extendsCell(List<Box> boxes) {
+        for (var b : boxes) {
+            if (b.minX() < 0 || b.minY() < 0 || b.minZ() < 0 || b.maxX() > 1 || b.maxY() > 1 || b.maxZ() > 1)
+                return true;
+        }
+        return false;
     }
 
     public static CellShape prism(double bottom, double top) {
@@ -45,7 +53,7 @@ public record CellShape(List<Box> solid, List<Box> outline) {
 
     public Box bounds(Cell cell) {
         if (outline.isEmpty()) return null;
-        double x = 1, y = 1, z = 1, a = 0, b = 0, c = 0;
+        double x = 2, y = 2, z = 2, a = -1, b = -1, c = -1;
         for (var part : outline) {
             x = Math.min(x, part.minX());
             y = Math.min(y, part.minY());

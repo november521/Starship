@@ -4,7 +4,7 @@
   "package": "dev.starship.cabin.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "ColumnHost", "ServerColumns", "RoomTicks", "MachineTicks",
+    "ColumnHost", "CabinBorder", "ServerColumns", "RoomTicks", "MachineTicks",
     "MenuTick", "MenuPackets", "MenuReach", "CabinOpeners", "HopperContents"
   ],
   "injectors": {"defaultRequire": 1}
