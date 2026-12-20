@@ -1,5 +1,6 @@
 package dev.starship.cabin;
 
+import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.CabinAddress;
@@ -12,7 +13,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -82,8 +83,13 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
 
     public List<Player> watching(Predicate<Player> open) { return cabin.watching(open); }
 
-    public List<ItemEntity> items(AABB storageArea) {
-        return cabin.looseItems(storageArea.move(-address.x() - .5, -CabinAddress.FLOOR, -address.z()));
+    /** Return the actual entities in this cabin exactly once, without moving them into storage. */
+    public void query(AABB storageArea, Class<?> type, Predicate<Entity> stop) {
+        if (!active || getLevel().isClientSide || cabin.isRemoved()) return;
+        var a = storageArea.move(-address.x() - .5, -CabinAddress.FLOOR, -address.z());
+        if (!(a.getXsize() > 0 && a.getYsize() > 0 && a.getZsize() > 0)
+                || !Double.isFinite(a.getXsize() + a.getYsize() + a.getZsize())) return;
+        cabin.query(new Box(a.minX, a.minY, a.minZ, a.maxX, a.maxY, a.maxZ), type, stop);
     }
 
     public void broadcast(net.minecraft.network.protocol.Packet<?> packet) {

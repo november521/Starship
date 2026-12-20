@@ -35,7 +35,7 @@ final class CrewClient {
     private static final String NAME = MATE ? "G0Mate" : "G0Pilot";
     private static final Path DIR = Path.of("../server-crew");
     private static final StringBuilder rows = new StringBuilder("tick,x,y,z,step,otherX,otherY,otherZ,bodyError,headError,otherLegSpeed\n");
-    private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing;
+    private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing, pushing;
     private static final Cell TARGET = new Cell(0, 0, 1);
     private static Point previous, previousOther;
     private static double maxOtherStep, maxOtherRise;
@@ -197,8 +197,29 @@ final class CrewClient {
                 }
             }
         }
-        if (phase == 6 && command.equals("FINISH")) {
-            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
+        if (phase == 6 && command.equals("PUSH")) {
+            check(ship != null, "lost cabin before push");
+            if (!ship.blocks().containsKey(new Cell(2, 0, -2))) return;
+            switch (++pushing) {
+                case 6 -> {
+                    p.setXRot(0);
+                    p.setYRot(ship.heading());
+                }
+                case 12 -> { if (!MATE) mc.options.keyLeft.setDown(true); }
+                case 16 -> mc.options.keyLeft.setDown(false);
+                case 70 -> {
+                    var other = mc.level.players().stream().filter(q -> q != p && ship.contains(q)).findFirst().orElseThrow();
+                    var a = ship.motion(MATE ? other : p);
+                    var b = ship.motion(MATE ? p : other);
+                    check(a.supported() && b.supported() && a.vx() == 0 && b.vx() == 0, "invalid end");
+                    check(b.feet().x() > 1.1 && b.feet().x() <= 1.200001 && b.feet().x() - a.feet().x() >= .59999,
+                            "did not see other player move to wall " + a + " " + b);
+                    report("PUSHED " + a.feet().x() + " " + b.feet().x());
+                }
+            }
+        }
+        if (phase == 7 && command.equals("FINISH")) {
+            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 wallPush=settled samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
                     + " maxOtherStep=" + maxOtherStep + " maxOtherRise=" + maxOtherRise
                     + " firstStep=" + firstStep + " maxStep=" + maxStep + " legSamples=" + legs + " crouchSamples=" + crouches
                     + " airborneSamples=" + jumps + " maxReplayError=" + trackingError + " delayed=" + DELAY.count

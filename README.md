@@ -12,9 +12,11 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 试飞
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.13.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.14.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
 
-**Alpha.13 舱内挖掘**　在 G0 舱内放置矿石和木桶，持铁镐切换生存模式。可以中途松手，再挖掉矿石获得经验和掉落物。见[方块破坏验收与 Sable 对照](docs/g0-11-1-acceptance.md)。
+**Alpha.14 乘员推挤与物品出舱**　用 Q 把物品扔到舱里的台阶上，拆掉台阶，观察物品落到甲板。再对准敞开的舱口向外扔，物品会离舰。两名船员在狭窄空间里会相互推开。见[手测步骤和实测边界](docs/g0-12-acceptance.md)。
+
+**舱内挖掘**　在 G0 舱内放置矿石和木桶，持铁镐切换生存模式。可以中途松手，再挖掉矿石获得经验和掉落物。见[方块破坏验收与 Sable 对照](docs/g0-11-1-acceptance.md)。
 
 **步行登舰**　在开启命令的超平坦创造世界站稳，朝向空地输入 `/starship g0 dock` 或 `/starship g0 dock_hangar`。走过青色门框，到另一端右键墙上的青色箭头接管驾驶。沿原路可以走出或跳离。见[步行登舰验收](docs/g0-11-acceptance.md)。
 

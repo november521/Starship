@@ -25,13 +25,19 @@ public final class Walker {
         }
     }
 
-    public Walker(Point p) { this(p, false); }
-    public static Walker item(Point p) { return new Walker(p, true); }
+    public Walker(Point p) { this(p, false, RADIUS, HEIGHT); }
+    public static Walker item(Point p) { return cargo(p, .25, .25); }
 
-    private Walker(Point p, boolean item) {
+    public static Walker cargo(Point p, double width, double height) {
+        if (!(width > 0 && width <= 2 && height > 0 && height <= 2))
+            throw new IllegalArgumentException("Invalid cargo dimensions");
+        return new Walker(p, true, width * .5, height);
+    }
+
+    private Walker(Point p, boolean item, double radius, double height) {
         this.item = item;
-        radius = item ? .125 : RADIUS;
-        size = item ? .25 : HEIGHT;
+        this.radius = radius;
+        size = height;
         x = p.x();
         y = p.y();
         z = p.z();
@@ -52,7 +58,7 @@ public final class Walker {
         crouching = state.crouching;
         sprinting = state.sprinting;
         jumpDelay = state.jumpDelay;
-        size = item ? .25 : crouching ? CROUCH_HEIGHT : HEIGHT;
+        if (!item) size = crouching ? CROUCH_HEIGHT : HEIGHT;
     }
 
     public Point feet() { return new Point(x, y, z); }
@@ -64,14 +70,70 @@ public final class Walker {
         return new Box(x - radius, y, z - radius, x + radius, y + size, z + radius);
     }
 
+    /** Compare the two current poses in deck coordinates. No query of hull size or world position. */
+    public boolean overlaps(Walker other) {
+        return this != other && !item && !other.item && Math.abs(x - other.x) < radius + other.radius - EPS
+                && Math.abs(z - other.z) < radius + other.radius - EPS
+                && y < other.y + other.size - EPS && other.y < y + size - EPS;
+    }
+
+    /**
+     * One symmetric vanilla-style contact per pair. Edges, treads and sneaking are handled by
+     * the next regular step. Never translate either player directly or add the ship's velocity.
+     */
+    public void pushApart(Walker other) {
+        if (!overlaps(other)) return;
+        double dx = other.x - x, dz = other.z - z;
+        double separation = Math.max(Math.abs(dx), Math.abs(dz));
+        if (separation < .01f) return;
+        // Both bodies are narrower than a block. The long-distance branch of vanilla push is unreachable.
+        double scale = .05f / Math.sqrt(separation);
+        double ix = dx * scale, iz = dz * scale;
+        // Bound impulses from a crowd during a jump. Scale the pair together to conserve momentum.
+        double limit = Math.min(room(vx, -ix), room(other.vx, ix));
+        limit = Math.min(limit, Math.min(room(vz, -iz), room(other.vz, iz)));
+        vx -= ix * limit;
+        vz -= iz * limit;
+        other.vx += ix * limit;
+        other.vz += iz * limit;
+    }
+
+    private static double room(double velocity, double impulse) {
+        if (Math.abs(velocity + impulse) <= .7 || impulse == 0) return 1;
+        return Math.clamp((Math.copySign(.7, impulse) - velocity) / impulse, 0, 1);
+    }
+
     public boolean fits(Deck deck) { return deck.fits(x, y, z, radius, size); }
 
     private double clip(Deck deck, Axis axis, double distance) {
         return deck.clip(axis, x, y, z, radius, size, distance);
     }
 
+    public boolean onSupport(Deck deck) { return grounded(deck); }
+
     private boolean grounded(Deck deck) {
         return vy <= 0 && (y <= EPS || clip(deck, Axis.Y, -1e-5) > -EPS);
+    }
+
+    /**
+     * The entity already computed its motion, including gravity and attraction. Supply only
+     * the swept deck collision. The result is its velocity with the blocked axes removed.
+     */
+    public Point moveCargo(Deck deck, Point velocity) {
+        if (!item) throw new IllegalStateException("Expected cargo");
+        vx = velocity.x();
+        vy = velocity.y();
+        vz = velocity.z();
+        double up = clip(deck, Axis.Y, vy);
+        y += up;
+        if (Math.abs(up - vy) > EPS) vy = 0;
+        if (vx != 0 || vz != 0) horizontal(deck);
+        // Crossing the handoff limit is not a collision. Stop the sweep near the ship,
+        // but preserve launch velocity for the following tick in world coordinates.
+        if (deck.opening() != null && deck.opening().outside(feet()) && velocity.z() < 0)
+            vz = velocity.z();
+        supported = grounded(deck);
+        return new Point(vx, vy, vz);
     }
 
     public void step(Deck deck, int keys, double yaw) {

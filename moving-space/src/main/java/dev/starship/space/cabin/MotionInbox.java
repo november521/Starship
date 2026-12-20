@@ -34,16 +34,18 @@ public final class MotionInbox {
      * wait briefly for the next step instead of spending the preceding one twice. Gravity and friction
      * resume with neutral controls on prolonged silence. The ship still carries the player every tick.
      */
-    public void advance(Walker body, Deck deck) {
+    public boolean advance(Walker body, Deck deck) {
         var intent = next();
         if (intent != null) {
             missed = 0;
             body.step(deck, intent.keys(), intent.yaw());
         } else if (missed < 2) {
             missed++;
+            return false;
         } else {
             body.step(deck, 0, 0);
         }
+        return true;
     }
 
     public int acknowledged() { return consumed; }

@@ -52,9 +52,9 @@ public final class Deck {
     }
 
     boolean fits(double x, double y, double z, double radius, double size) {
-        boolean passage = opening != null && radius == Walker.RADIUS && opening.inside(x, y + size, radius);
+        boolean passage = opening != null && opening.inside(x, y + size, radius);
         return Math.abs(x) <= space.halfWidth() - radius + EPS && z <= space.halfLength() - radius + EPS
-                && z >= space.minZ() + radius - (passage ? Gangway.EXTRA : 0) - EPS
+                && z >= space.minZ() + (passage ? -Gangway.EXTRA : radius) - EPS
                 && y >= -EPS && y <= space.height() - size + EPS
                 && clip(Axis.OVERLAP, x, y, z, radius, size, 0) == 0;
     }
@@ -65,12 +65,12 @@ public final class Deck {
      * OVERLAP is the stationary query for headroom, boarding and collision checks.
      */
     double clip(Axis axis, double x, double y, double z, double radius, double size, double distance) {
-        boolean throat = opening != null && radius == Walker.RADIUS && z - radius < space.minZ() - EPS;
+        boolean throat = opening != null && z - radius < space.minZ() - EPS;
         double width = throat ? opening.halfWidth() : space.halfWidth();
         double ceiling = throat ? opening.height() : space.height();
         double rear = space.minZ() + radius;
-        if (opening != null && radius == Walker.RADIUS && opening.inside(x, y + size, radius))
-            rear -= Gangway.EXTRA;
+        if (opening != null && opening.inside(x, y + size, radius))
+            rear = space.minZ() - Gangway.EXTRA;
         double d = switch (axis) {
             case X -> Math.clamp(distance, -width + radius - x, width - radius - x);
             case Y -> Math.clamp(distance, -y, ceiling - size - y);

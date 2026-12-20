@@ -67,6 +67,16 @@ public final class Gangway {
         return body;
     }
 
+    /** A thrown entity must cross the aperture from outside. Mere proximity must not transfer it. */
+    public boolean enters(Point previous, Point next, double radius, double tall) {
+        if (!(radius > 0 && tall > 0) || previous.z() >= edge || next.z() < edge) return false;
+        double t = (edge - previous.z()) / (next.z() - previous.z());
+        double y = previous.y() + (next.y() - previous.y()) * t;
+        double x = previous.x() + (next.x() - previous.x()) * t;
+        return y >= -1e-6 && next.y() >= -1e-6 && inside(x, y + tall, radius)
+                && inside(next.x(), next.y() + tall, radius);
+    }
+
     public boolean outside(Point feet) { return feet.z() < edge - HYSTERESIS; }
 
     /** Tangential motion depends on the exit's location, not just the centre velocity. */

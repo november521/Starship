@@ -105,9 +105,13 @@ if (providers.gradleProperty('serverSmoke').isPresent()) {
     def machines = providers.gradleProperty('serverSmoke').get() == 'machines'
     def workshop = providers.gradleProperty('serverSmoke').get() == 'workshop'
     def crew = providers.gradleProperty('serverSmoke').get() == 'crew'
-    def probe = layout.buildDirectory.dir(crew ? 'server-crew' : reversed ? 'server-reverse'
+    def label = providers.gradleProperty('probeSuffix').getOrElse('')
+    if (label && (crew || !(label ==~ /[a-zA-Z0-9_-]{1,40}/)))
+        throw new GradleException('Invalid isolated server test suffix')
+    def folder = crew ? 'server-crew' : reversed ? 'server-reverse'
             : profile ? 'server-profile' : machines ? 'server-machines'
-            : workshop ? 'server-workshop' : 'server-smoke')
+            : workshop ? 'server-workshop' : 'server-smoke'
+    def probe = layout.buildDirectory.dir(label ? folder + '-' + label : folder)
     neoForge.mods.starship.sourceSet(sourceSets.smoke)
     neoForge.runs.server {
         gameDirectory = probe

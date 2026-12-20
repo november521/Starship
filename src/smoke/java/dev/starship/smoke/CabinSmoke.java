@@ -1,5 +1,6 @@
 package dev.starship.smoke;
 
+import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinInput;
 import dev.starship.client.CabinClient;
@@ -20,8 +21,13 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 
 /** A real client, network packets, menus, tracking and integrated server in a new seed-7 world. */
+@EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
 final class CabinSmoke {
     private static int tick;
     private static UUID id;
@@ -31,6 +37,33 @@ final class CabinSmoke {
     private static boolean grounded, lit, dark, heated;
     private static double originX, originZ;
     private static int waited;
+    private static Point landing;
+    private static UUID thrown;
+
+    @SubscribeEvent public static void launch(ItemTossEvent event) {
+        if (!(event.getPlayer() instanceof net.minecraft.server.level.ServerPlayer p)
+                || !event.getEntity().getItem().is(Items.AMETHYST_SHARD)) return;
+        var ship = CabinEntity.current(p);
+        if (ship == null || !ship.getUUID().equals(id)) return;
+        var item = event.getEntity();
+        thrown = item.getUUID();
+        // Predict the landing on dry stone using this particular vanilla toss, including its random spread.
+        var v = item.getDeltaMovement();
+        var a = ship.pose().local(new Point(item.getX(), item.getY(), item.getZ()));
+        var b = ship.pose().local(new Point(item.getX() + v.x, item.getY() + v.y, item.getZ() + v.z));
+        double x = a.x(), y = a.y(), z = a.z(), dx = b.x() - x, dy = v.y, dz = b.z() - z;
+        for (int i = 0; i < 40; i++) {
+            dy -= .04;
+            x += dx;
+            z += dz;
+            y = Math.max(0, y + dy);
+            double friction = y == 0 ? .588 : .98;
+            dx *= friction;
+            dz *= friction;
+            dy = y == 0 ? 0 : dy * .98;
+        }
+        landing = new Point(x, y, z);
+    }
 
     private static void check(boolean ok, String why) {
         if (!ok) throw new IllegalStateException("G0 failed at " + tick + " " + why);
@@ -49,7 +82,8 @@ final class CabinSmoke {
         p.setYRot(ship.heading() + yaw);
         p.setXRot(pitch);
         var hit = ship.look(p, yaw, pitch);
-        check(hit != null, "no hit");
+        check(hit != null, "no hit from " + foot + " to " + x + "/" + y + "/" + z
+                + " within reach " + p.blockInteractionRange());
         System.out.println("G0 click " + hit);
         PacketDistributor.sendToServer(CabinInput.of(ship, p, 0, 0, yaw, pitch, action, hit));
     }
@@ -210,15 +244,19 @@ final class CabinSmoke {
                 check(list.size() == 1 && list.getFirst().getItem().getCount() == 1, "unique drop aboard");
                 var item = list.getFirst();
                 var at = s.pose().local(new Point(item.getX(), item.getY(), item.getZ()));
-                check(Math.abs(at.y()) < .05 && Math.abs(at.z() - .3) < .05, "drop drift " + at);
+                check(item.getUUID().equals(thrown) && landing != null && Math.abs(at.y()) < .01
+                        && Math.hypot(at.x() - landing.x(), at.z() - landing.z()) < .02,
+                        "drop drift " + at + " expected " + landing);
             }).join();
             mc.options.keyUp.setDown(true);
         }
-        if (tick == 1984) mc.options.keyUp.setDown(false);
+        if (tick == 1993) mc.options.keyUp.setDown(false);
+        if (tick == 1994) mc.options.keyDown.setDown(true);
         if (tick == 2005) {
             check(p.getInventory().countItem(Items.AMETHYST_SHARD) == 1, "pickup");
             command(mc, "stop");
         }
+        if (tick == 2012) mc.options.keyDown.setDown(false);
         if (tick == 2180) click(mc, ship, -2, 0, 2, CabinInput.USE);
         if (tick == 2200) {
             check(p.containerMenu instanceof FurnaceMenu && p.containerMenu.getSlot(2).getItem().getCount() == 1,
@@ -298,7 +336,12 @@ final class CabinSmoke {
         }
         if (step == 179) mc.options.keyDown.setDown(false);
         if (step == 210) ClientSmoke.shot(mc, "g0-restored");
-        if (step == 220) mc.options.hideGui = false;
+        if (step == 220) {
+            mc.options.hideGui = false;
+            // Return from the screenshot position before testing normal furnace reach.
+            mc.options.keyUp.setDown(true);
+        }
+        if (step == 229) mc.options.keyUp.setDown(false);
         if (step == 1450) click(mc, ship, -2, 0, 2, CabinInput.USE);
         if (step == 1465) ClientSmoke.shot(mc, "g0-resumed-furnace");
         if (step == 1470) {

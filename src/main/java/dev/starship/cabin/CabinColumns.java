@@ -21,6 +21,7 @@ public final class CabinColumns {
 
     private final ConcurrentMap<Long, CabinColumn> active = new ConcurrentHashMap<>();
     final DockIndex docks = new DockIndex();
+    final java.util.Map<java.util.UUID, LooseCargo> cargo = new java.util.HashMap<>();
     private volatile EmptyLevelChunk missing;
 
     public static CabinColumns of(Level level) { return ((Host) level).starship$columns(); }
@@ -42,7 +43,7 @@ public final class CabinColumns {
         var column = of(event.getLevel()).at(entity.blockPosition());
         if (column != null && (entity instanceof ItemEntity || entity instanceof net.minecraft.world.entity.ExperienceOrb)) {
             var local = column.address.local(entity.getX(), entity.getY(), entity.getZ());
-            column.cabin.drop(entity, local);
+            if (!column.cabin.drop(entity, local)) event.setCanceled(true);
         } else {
             // Storage coordinates must never acquire their own population or terrain tickets.
             event.setCanceled(true);

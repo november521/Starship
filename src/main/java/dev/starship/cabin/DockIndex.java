@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
@@ -87,23 +88,42 @@ public final class DockIndex {
         if (candidate != null) docks.approaches.put(p, candidate);
     }
 
+    public static void enterCargo(Entity entity, Vec3 before) {
+        var docks = CabinColumns.of(entity.level()).docks;
+        if (docks.byChunk.isEmpty() || !LooseCargo.supported(entity)) return;
+        var nearby = docks.byChunk.get(entity.chunkPosition().toLong());
+        if (nearby == null) return;
+        var previous = new Point(before.x, before.y, before.z);
+        var now = new Point(entity.getX(), entity.getY(), entity.getZ());
+        for (var ship : nearby) {
+            var ramp = ship.plan().opening;
+            if (ramp == null || ship.isRemoved() || ship.travelling()) continue;
+            var pose = ship.pose();
+            var at = pose.local(now);
+            if (!ramp.enters(pose.local(previous), at, entity.getBbWidth() * .5, entity.getBbHeight())) continue;
+            if (ship.drops.accept(entity, at, false)) return;
+        }
+    }
+
     /** Append hull surfaces to the vanilla step-up solver. Crew contacts are handled in local coordinates. */
-    public static List<VoxelShape> collisions(Player p, Vec3 motion, List<VoxelShape> vanilla) {
+    public static List<VoxelShape> collisions(Entity p, Vec3 motion, List<VoxelShape> vanilla) {
         if (p.isSpectator() || p.isPassenger() || p.noPhysics) return vanilla;
         var docks = CabinColumns.of(p.level()).docks;
         if (docks.byChunk.isEmpty()) return vanilla;
         var nearby = docks.byChunk.get(p.chunkPosition().toLong());
         if (nearby == null) return vanilla;
+        var player = p instanceof Player user ? user : null;
+        if (player == null && LooseCargo.aboard(p)) return vanilla;
         var area = p.getBoundingBox().expandTowards(motion).expandTowards(0, .61, 0).inflate(1e-5);
         List<VoxelShape> out = null;
         for (var ship : nearby) {
-            if (ship.contains(p)) return vanilla;
+            if (player != null && ship.contains(player)) return vanilla;
             if (ship.plan().opening == null || ship.isRemoved() || !ship.flight.bounds(ship.pose()).intersects(area)) continue;
             if (out == null) out = new ArrayList<>(vanilla);
             var query = new Contact(ship.pose(), area, out);
             var opening = ship.plan().opening;
             for (var panel : opening.panels()) query.add(panel);
-            if (p.getAbilities().flying || ship.travelling()
+            if (ship.travelling() || player != null && player.getAbilities().flying
                     || p instanceof ServerPlayer server && !ShipAccess.aboard(server)) {
                 query.add(opening.gate());
             } else if (query.local.minZ() <= opening.edge() + 3.5 && query.local.maxZ() >= opening.edge()) {

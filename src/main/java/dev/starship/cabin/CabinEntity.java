@@ -13,11 +13,12 @@ import dev.starship.space.cabin.MotionInbox;
 import dev.starship.space.cabin.Route;
 import dev.starship.space.cabin.Walker;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -30,6 +31,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -50,8 +52,9 @@ public final class CabinEntity extends Entity {
     private final CabinInterior interior = new CabinInterior(this);
     private final CabinLayout layout = interior.layout;
     final CabinTravel flight = new CabinTravel(this);
-    private final LooseCargo drops = new LooseCargo();
-    private final Map<UUID, Member> crew = new HashMap<>();
+    final LooseCargo drops = new LooseCargo(this);
+    public final CargoView cargo = new CargoView();
+    private final Map<UUID, Member> crew = new LinkedHashMap<>();
     public final CabinDamage damage = new CabinDamage();
 
     public Cell cellAt(net.minecraft.core.BlockPos pos) {
@@ -96,6 +99,7 @@ public final class CabinEntity extends Entity {
         float yaw, pitch;
         int lastClick = -10;
         CrewDelta.Entry sent;
+        boolean stepped;
         Pose departure;
         Click deferred;
 
@@ -123,6 +127,7 @@ public final class CabinEntity extends Entity {
 
     @Override public void sendPairingData(ServerPlayer player, Consumer<CustomPacketPayload> builder) {
         interior.pair(builder);
+        drops.pair(builder);
         builder.accept(new CrewDelta(getId(), getUUID(), epoch(), true, crew.values().stream().map(m -> m.snapshot(pilot)).toList()));
         for (var member : crew.values()) member.dig.pair(this, builder);
     }
@@ -571,12 +576,21 @@ public final class CabinEntity extends Entity {
 
     public void toss(ServerPlayer p, ItemEntity item) {
         var m = crew.get(p.getUUID());
-        if (m != null && valid(m)) drops.toss(item, m.body, m.yaw, layout.deck);
+        if (m != null && valid(m)) drops.toss(item, m.body, p.getEyeHeight());
     }
 
-    void drop(Entity item, Point location) { drops.accept(this, item, location, layout.deck); }
+    boolean drop(Entity item, Point location) { return drops.accept(item, location, true); }
 
-    List<ItemEntity> looseItems(AABB area) { return drops.within((ServerLevel) level(), area); }
+    void query(Box local, Class<?> type, Predicate<Entity> stop) {
+        if (!ItemEntity.class.isAssignableFrom(type) && !net.minecraft.world.entity.ExperienceOrb.class.isAssignableFrom(type)) {
+            for (var m : crew.values()) {
+                if (type.isInstance(m.player) && m.player.isAlive() && local.intersects(m.body.bounds())
+                        && stop.test(m.player)) return;
+            }
+        }
+        if (!net.minecraft.world.entity.LivingEntity.class.isAssignableFrom(type))
+            drops.query((ServerLevel) level(), local, stop);
+    }
 
     List<Player> watching(java.util.function.Predicate<Player> isOpen) {
         var result = new ArrayList<Player>();
@@ -650,7 +664,7 @@ public final class CabinEntity extends Entity {
             if (!valid(m)) leave(m.player, false);
             else if (m.departure != null) stepOff(m, m.departure);
         }
-        var before = plan().opening == null ? null : pose();
+        var before = plan().opening == null && drops.empty() ? null : pose();
         boolean committed = flight.tick(crew.keySet());
         if (committed) entityData.set(EPOCH, epoch() + 1);
         for (var m : crew.values()) {
@@ -658,8 +672,8 @@ public final class CabinEntity extends Entity {
                 m.inputs.reset();
                 m.deferred = null;
             }
-            m.inputs.advance(m.body, layout.deck);
-            if (before != null && plan().opening.outside(m.body.feet())) {
+            m.stepped = m.inputs.advance(m.body, layout.deck);
+            if (plan().opening != null && plan().opening.outside(m.body.feet())) {
                 m.departure = committed ? pose() : before;
                 m.deferred = null;
                 project(m, committed);
@@ -669,14 +683,34 @@ public final class CabinEntity extends Entity {
             queuedClick(m);
             m.dig.tick(this, interior, m.yaw, m.pitch);
         }
+        if (crew.size() > 1 && !travelling() && !committed) contacts();
         publishCrew(committed);
-        drops.tick(this, layout.deck);
+        drops.tick(before, committed);
+    }
+
+    // A fixed cap of eight crew gives at most 28 cheap tests, regardless of room size.
+    // Test both players after their movements. Never charge a second impulse for a buffered step.
+    private void contacts() {
+        var players = List.copyOf(crew.values());
+        for (int i = 0; i < players.size(); i++) {
+            var a = players.get(i);
+            if (!a.stepped || a.departure != null) continue;
+            for (int j = i + 1; j < players.size(); j++) {
+                var b = players.get(j);
+                if (!b.stepped || b.departure != null || !a.body.overlaps(b.body)) continue;
+                if (a.player.noPhysics || b.player.noPhysics || a.player.isVehicle() || b.player.isVehicle()
+                        || a.player.isSleeping() || b.player.isSleeping() || !a.player.isPushable()
+                        || !EntitySelector.pushableBy(a.player).test(b.player)) continue;
+                a.body.pushApart(b.body);
+            }
+        }
     }
 
     @Override public void onRemovedFromLevel() {
         for (var m : crew.values()) m.dig.cancel(this);
         CabinColumns.of(level()).docks.remove(this);
         flight.release();
+        drops.close();
         if (!level().isClientSide && getRemovalReason() != null && getRemovalReason().shouldDestroy()) {
             for (var m : List.copyOf(crew.values())) leave(m.player, true);
         }

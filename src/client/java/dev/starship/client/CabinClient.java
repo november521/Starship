@@ -125,6 +125,7 @@ public final class CabinClient {
         for (var ship : TRACKED) {
             if (ship.level() != mc.level || ship.isRemoved()) continue;
             ship.finishDeparture(mc.player);
+            ship.cargo.project(ship);
             ship.damage.drain(eventData -> CabinDigging.broken(ship, eventData));
             for (var other : mc.level.players()) {
                 if (other == mc.player || other.isPassenger() || !ship.contains(other)) continue;

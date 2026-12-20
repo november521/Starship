@@ -1,7 +1,7 @@
 // Opt-in client integration test. Never add these classes to the main source set.
 def scenario = providers.gradleProperty('g0').getOrElse('')
-def smokeDir = layout.buildDirectory.dir(scenario in ['mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
-if (scenario in ['hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
+def smokeDir = layout.buildDirectory.dir(scenario in ['cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+if (scenario in ['cargo-reload', 'hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
 if (scenario == 'dock-rejoin') smokeDir = layout.buildDirectory.dir('smoke-dockbay')
 if (scenario == 'machines-reload') smokeDir = layout.buildDirectory.dir('smoke-machines')
 if (scenario == 'reload' && providers.gradleProperty('replay').isPresent())
@@ -43,7 +43,7 @@ enableVsync:false
 tutorialStep:none
 soundCategory_master:0.0
 '''
-            if (scenario in ['mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
+            if (scenario in ['cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
         }
         new File(dir,'result.txt').text = 'RUNNING'
         if (scenario == 'profile') new File(dir, 'timings.txt').text = ''
