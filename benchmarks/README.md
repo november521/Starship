@@ -39,3 +39,17 @@ python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/meas
 每次按下攻击键前检查原版准星命中和交互距离。在同一局部坐标对准连续三块石头。第 25 刻按住，50 刻松手。换生存铁镐，第 91 刻开始挖、94 刻打断，120 刻再挖。154 刻重建为放有七颗绿宝石的木桶，185 刻开始创造破坏，220 刻合计玩家背包和附近掉落实体。夹具仅在独立游戏进程里驱动按键，不接管桌面鼠标。
 
 每个目录的 `mining.txt` 记录客户端测试刻和服务端实际状态。掩码的最低三位依次代表从近到远三块石头，1 表示该格仍有方块。工具耐久为客户端观察值，离散采样无法确定首次同步刻。可在启动日志里找 `DigAction`、`DigEvent` 和 `DigSpeed`。比较服务端同一动作的结束与开始之差，三个进程的绝对世界刻可以不同。用 `breaking.png` 复核裂纹，`result.txt` 需报告 PASS。
+
+## 舱内物品与查询对照
+
+用独立游戏进程运行星舰、Sable 和仅装 NeoForge 测试夹具的地面组。按上文准备环境和对应版本的 JAR。每次更换样本名。测试使用在相同局部坐标组装的 13,712 格房间，站位与挖掘测试一致。关闭其他游戏，让每个进程独立完成。
+
+```powershell
+.\gradlew.bat -p benchmarks -Pcargo -Pengine=starship -Psample=qA '-Psubject=../build/libs/starship-0.1.0-alpha.14.jar' runClient
+.\gradlew.bat -p benchmarks -Pcargo -Pengine=sable -Psample=qB '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pcargo -Pengine=terrain -Psample=qV runClient
+```
+
+1. 在漏斗上方投入 7 个绿宝石，在半砖上方释放 13 个金锭，在浮冰上给一个铜锭每刻 0.05 格的水平速度。检查漏斗内外物品总量，记录吸入时间、铜锭速度比和拆半砖后的落差。接触行为单独记录。PASS 只表示数量守恒、实体身份及拾取查询通过。
+2. 清理测试设备，在 128 个相邻格中心各放一个不会被玩家拾取、不会因重力下落的原版物品。先在主世界确认能查到全部 128 个实体。每组用原版 `getEntitiesOfClass` 对本地每格查询 4 次，每次验证只返回期望的那个原生对象。
+3. 在集成服务端每刻结束时运行一批 512 次查询。预热 40 批后记录 160 批。每个样本的 81,920 次查询都要核验通过。输出 `cargo.txt`、`queries.csv`、`result.txt` 和运行环境信息。每个 CSV 样本是整批查询、循环与身份检查的耗时。只用于比较这个固定查询负载，不能换算成整刻或帧率。

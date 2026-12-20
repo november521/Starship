@@ -32,6 +32,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = "spacebenchmark", value = Dist.CLIENT)
 public final class SpaceBenchmark {
     private static final Chamber chamber = new Chamber();
+    private static final boolean CARGO = Boolean.getBoolean("spacebenchmark.cargo");
+    private static CargoComparison cargo;
+    private static volatile String cargoResult;
     private static final boolean DIG = Boolean.getBoolean("spacebenchmark.dig");
     private static final boolean QUICK = Boolean.getBoolean("spacebenchmark.quick");
     private static final int WARM = QUICK ? 120 : 400;
@@ -54,6 +57,8 @@ public final class SpaceBenchmark {
     }
 
     @SubscribeEvent public static void afterTick(ServerTickEvent.Post event) {
+        if (CARGO && cargo != null && cargoResult == null)
+            cargoResult = cargo.step(event.getServer().overworld(), chamber);
         if (stage == 1) chamber.sampleShift();
         if (stage == 2) chamber.sampleAngle();
         if (recording && start != 0 && nt < ticks.length) ticks[nt++] = System.nanoTime() - start;
@@ -172,6 +177,14 @@ public final class SpaceBenchmark {
             }
         }
         if (time < 180) return;
+        if (CARGO) {
+            if (time == 180) server.submit(() -> { cargo = new CargoComparison(); }).join();
+            if (cargoResult != null) {
+                Files.writeString(Path.of("result.txt"), cargoResult);
+                mc.stop();
+            }
+            return;
+        }
         if (DIG) {
             MiningComparison.step(mc, chamber, time - 180);
             return;
