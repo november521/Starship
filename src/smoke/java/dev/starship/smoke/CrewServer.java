@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.Blocks;
 
 /** The two clients and their private build directories exist only for the opt-in dedicated run. */
 final class CrewServer {
+    private static final Cell TARGET = new Cell(0, 0, 1);
     private static final Path PHASE = Path.of("crew.txt");
     private static boolean active;
     private static int ticks, age, stage, samples, jumps, crouches, sprints, release;
@@ -47,7 +48,7 @@ final class CrewServer {
     static void start(MinecraftServer server) throws IOException {
         check(server.isDedicatedServer() && server.getLocalIp().equals("127.0.0.1") && server.getPort() > 0
                 && server.getMaxPlayers() == 2 && server.getPlayerList().isUsingWhitelist()
-                && !server.usesAuthentication(), "wrong test configuration");
+                && !server.usesAuthentication() && !server.isFlightAllowed(), "wrong test configuration");
         active = true;
         signal("PORT " + server.getPort());
     }
@@ -98,10 +99,10 @@ final class CrewServer {
         var level = server.overworld();
         var pilot = server.getPlayerList().getPlayerByName("G0Pilot");
         var mate = server.getPlayerList().getPlayerByName("G0Mate");
-        if (stage == 5) {
+        if (stage == 7) {
             if (age < 40 || server.getPlayerCount() != 0) return;
             check(ArrivalTickets.reservedColumns(server) == 0, "ticket leak");
-            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, samples=" + samples + " maxOffset=" + maxOffset
+            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, survival footing (allow-flight=false), simultaneous dig, one diamond, one durability, samples=" + samples + " maxOffset=" + maxOffset
                     + " exactPilotPoses=" + pilotPath.size() + " exactMatePoses=" + matePath.size()
                     + " airborne=" + jumps + " crouched=" + crouches + " sprint=" + sprints + " releaseTick=" + release;
             Files.writeString(Path.of("result.txt"), result);
@@ -118,6 +119,11 @@ final class CrewServer {
             case 1 -> {
                 if (!response(pilot).equals("READY") || !response(mate).equals("READY")) return;
                 for (var p : List.of(pilot, mate)) {
+                    // The disposable test world may contain a session left by an interrupted earlier run.
+                    var previous = CabinEntity.current(p);
+                    if (previous != null) previous.leave(p, false);
+                    p.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                    p.getInventory().clearContent();
                     check(ShipAccess.operate(p), "permissions " + p.getGameProfile().getName());
                     p.connection.teleport(.5, -40, 60.5, 0, 0);
                     p.connection.resetPosition();
@@ -153,8 +159,44 @@ final class CrewServer {
                 var placed = ship.blocks().get(new Cell(1, 0, 1));
                 check(placed != null && placed.is(Blocks.LEVER), "moving click was not applied at the intended cell " + ship.blocks());
                 check(samples > 600 && sprints > 8 && jumps > 20 && crouches > 20, "unexercised controls");
-                ship.leave(mate, true);
-                ship.leave(pilot, true);
+                // Fresh boarding positions and sessions for the two-player mining fixture.
+                ship.leave(mate, false);
+                ship.leave(pilot, false);
+                check(ship.board(pilot) && ship.board(mate) && ship.control(pilot, "orbit"), "reboard");
+                check(level.setBlockAndUpdate(ship.storage(TARGET), Blocks.OBSIDIAN.defaultBlockState()), "obsidian");
+                for (var player : List.of(pilot, mate)) {
+                    player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+                    check(player.getInventory().countItem(Items.DIAMOND) == 0, "dirty test inventory");
+                }
+                signal("SHARE");
+            }
+            case 5 -> {
+                for (var player : List.of(pilot, mate))
+                    check(!player.mayFly() && ship.supported(player) && player.verticalCollisionBelow && player.onGround(),
+                            "lost natural survival footing " + player.getGameProfile().getName());
+                if (!response(pilot).equals("ABORTED") || !response(mate).equals("ABORTED")) return;
+                check(ship.blocks().get(TARGET).is(Blocks.OBSIDIAN), "lost obsidian");
+                check(level.setBlockAndUpdate(ship.storage(TARGET), Blocks.DIAMOND_ORE.defaultBlockState()), "ore");
+                signal("RACE");
+            }
+            case 6 -> {
+                if (!response(pilot).equals("MINED") || !response(mate).equals("MINED")) return;
+                check(!ship.blocks().containsKey(TARGET), "ore survived");
+                int diamonds = 0, damage = 0;
+                for (var player : List.of(pilot, mate)) {
+                    diamonds += player.getInventory().countItem(Items.DIAMOND);
+                    damage += player.getMainHandItem().getDamageValue();
+                }
+                for (var drop : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        ship.getBoundingBoxForCulling()))
+                    if (drop.getItem().is(Items.DIAMOND)) diamonds += drop.getItem().getCount();
+                check(diamonds == 1 && damage == 1, "contested mining " + diamonds + " / " + damage);
+                for (var player : List.of(pilot, mate)) {
+                    player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                    player.getInventory().clearContent();
+                    ship.leave(player, true);
+                }
                 ship.discard();
                 release = ticks;
                 signal("FINISH");

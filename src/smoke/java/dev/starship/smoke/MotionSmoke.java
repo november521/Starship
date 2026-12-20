@@ -189,7 +189,7 @@ final class MotionSmoke {
             case 475 -> {
                 check(ship.session(p) != oldSession, "reused session");
                 PacketDistributor.sendToServer(new CabinInput(ship.getId(), ship.epoch(), oldSession, 1000,
-                        Walker.JUMP | Walker.FORWARD, 0, 0, CabinInput.MOVE, 255, 255, ship.revision()));
+                        Walker.JUMP | Walker.FORWARD, 0, 0, CabinInput.MOVE, 255, 255, 0, 0));
             }
             case 480 -> check(ship.supported(p) && current.z() == -1.5, "obsolete input accepted");
             case 485 -> {

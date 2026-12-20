@@ -16,6 +16,7 @@ if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sampl
 def base = layout.buildDirectory.dir("measure-" + label)
 def sourceJar = providers.gradleProperty("subject")
 def fast = providers.gradleProperty("quick").isPresent()
+def digging = providers.gradleProperty("dig").isPresent()
 neoForge {
     version = '21.1.248'
     runs {
@@ -25,6 +26,7 @@ neoForge {
             programArguments.addAll('--width', '1280', '--height', '720')
             systemProperty 'spacebenchmark.engine', engine
             systemProperty 'spacebenchmark.quick', fast.toString()
+            systemProperty 'spacebenchmark.dig', digging.toString()
         }
     }
     mods { spacebenchmark { sourceSet sourceSets.main } }

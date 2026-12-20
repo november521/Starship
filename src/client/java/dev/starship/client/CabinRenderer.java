@@ -1,6 +1,9 @@
 package dev.starship.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 import com.mojang.math.Axis;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
@@ -15,6 +18,7 @@ import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.RenderShape;
@@ -51,20 +55,52 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
                 var model = machine == null ? ModelData.EMPTY : machine.getModelData();
                 blocks.renderSingleBlock(state, stack, buffers, lightAtCell, OverlayTexture.NO_OVERLAY, model, null);
             }
-            if (renderer != null)
-                renderer.render(machine, partial, stack, buffers, lightAtCell, OverlayTexture.NO_OVERLAY);
+            if (renderer != null) {
+                var stage = cabin.damage.stageAt(cell);
+                var target = buffers;
+                if (stage >= 0) {
+                    var decal = decal(stack, stage);
+                    target = layer -> {
+                        var base = buffers.getBuffer(layer);
+                        return layer.affectsCrumbling() ? VertexMultiConsumer.create(decal, base) : base;
+                    };
+                }
+                renderer.render(machine, partial, stack, target, lightAtCell, OverlayTexture.NO_OVERLAY);
+            }
             stack.popPose();
         });
+        cracks(cabin, stack);
         shell.glass(stack, buffers, light);
         outline(cabin, stack, buffers);
         stack.popPose();
+    }
+
+    private static VertexConsumer decal(PoseStack stack, int stage) {
+        var batch = Minecraft.getInstance().renderBuffers().crumblingBufferSource();
+        return new SheetedDecalTextureGenerator(batch.getBuffer(ModelBakery.DESTROY_TYPES.get(stage)), stack.last(), 1f);
+    }
+
+    // The overlay is local to the moving frame. Updating a crack never rebuilds the ship's mesh.
+    private void cracks(CabinEntity cabin, PoseStack stack) {
+        for (var crack : cabin.damage.cracks()) {
+            var cell = crack.cell();
+            var pos = cabin.storage(cell);
+            var state = cabin.blocks().get(cell);
+            if (state != crack.state() || state.getRenderShape() != RenderShape.MODEL || pos == null) continue;
+            var machine = state.hasBlockEntity() ? cabin.visual(cell) : null;
+            stack.pushPose();
+            stack.translate(cell.x() - .5, cell.y(), cell.z());
+            blocks.renderBreakingTexture(state, pos, cabin.level(), stack, decal(stack, crack.stage()),
+                    machine == null ? ModelData.EMPTY : machine.getModelData());
+            stack.popPose();
+        }
     }
 
     private void outline(CabinEntity cabin, PoseStack stack, MultiBufferSource buffers) {
         var mc = Minecraft.getInstance();
         var p = mc.player;
         if (p == null || mc.options.hideGui || mc.screen != null || !cabin.contains(p)) return;
-        var preview = cabin.preview(p, mc.options.keyShift.isDown());
+        var preview = CabinClient.preview(cabin, p, mc.options.keyShift.isDown());
         if (preview == null) return;
         var lines = buffers.getBuffer(RenderType.lines());
         for (var part : preview.shape().outline()) {

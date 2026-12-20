@@ -40,9 +40,9 @@ public final class CabinColumns {
         var entity = event.getEntity();
         if (event.getLevel().isClientSide || !reserved(entity.chunkPosition().toLong())) return;
         var column = of(event.getLevel()).at(entity.blockPosition());
-        if (column != null && entity instanceof ItemEntity item) {
-            var local = column.address.local(item.getX(), item.getY(), item.getZ());
-            column.cabin.drop(item, local);
+        if (column != null && (entity instanceof ItemEntity || entity instanceof net.minecraft.world.entity.ExperienceOrb)) {
+            var local = column.address.local(entity.getX(), entity.getY(), entity.getZ());
+            column.cabin.drop(entity, local);
         } else {
             // Storage coordinates must never acquire their own population or terrain tickets.
             event.setCanceled(true);

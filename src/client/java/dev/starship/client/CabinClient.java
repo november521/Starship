@@ -5,6 +5,7 @@ import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinInput;
 import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
+import dev.starship.space.cabin.Deck;
 import dev.starship.space.cabin.Walker;
 import dev.starship.space.motion.SpaceMotion;
 import java.util.Collections;
@@ -13,7 +14,11 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
@@ -36,6 +41,8 @@ public final class CabinClient {
     static final KeyMapping PANEL = ClientEvents.key("panel", GLFW.GLFW_KEY_V);
     private static final Set<CabinEntity> TRACKED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Map<Player, CrewProjection> PREVIOUS = new IdentityHashMap<>();
+    private static Deck.Hit hover;
+    private static int hoveredShip;
     private static CabinEntity current;
     private static int sprintWindow;
     private static boolean sprintLatched;
@@ -87,6 +94,7 @@ public final class CabinClient {
         }
         if (aboard != null) return;
         current = null;
+        hover = null;
         lastPose = null;
         previous = -1;
         sprintWindow = 0;
@@ -117,6 +125,7 @@ public final class CabinClient {
         for (var ship : TRACKED) {
             if (ship.level() != mc.level || ship.isRemoved()) continue;
             ship.finishDeparture(mc.player);
+            ship.damage.drain(eventData -> CabinDigging.broken(ship, eventData));
             for (var other : mc.level.players()) {
                 if (other == mc.player || other.isPassenger() || !ship.contains(other)) continue;
                 project(ship, other);
@@ -174,17 +183,38 @@ public final class CabinClient {
         event.setDistance((float) (d / scale));
     }
 
+    /** Feed the chosen cabin block to vanilla attack, pick-block and client HUD code. */
+    public static HitResult pick(Player player) {
+        var cabin = active();
+        if (cabin == null || player != Minecraft.getInstance().player) return null;
+        hoveredShip = cabin.getId();
+        hover = cabin.look(player, player.getYRot() - cabin.heading(), player.getXRot());
+        var block = cabin.target(hover);
+        if (block != null) return block;
+        // Do not expose the synthetic support faces, or the terrain behind the hull.
+        var end = player.getEyePosition().add(player.getLookAngle().scale(player.blockInteractionRange()));
+        return BlockHitResult.miss(end, Direction.UP, BlockPos.containing(end));
+    }
+
+    static CabinEntity.Preview preview(CabinEntity ship, Player player, boolean secondary) {
+        return ship.getId() == hoveredShip ? ship.preview(player, secondary, hover) : ship.preview(player, secondary);
+    }
+
     @SubscribeEvent public static void click(InputEvent.InteractionKeyMappingTriggered event) {
         var cabin = active();
         if (cabin == null || (!event.isUseItem() && !event.isAttack())) return;
+        if (event.isAttack() && Minecraft.getInstance().hitResult instanceof BlockHitResult hit
+                && hit.getType() == HitResult.Type.BLOCK && cabin.cellAt(hit.getBlockPos()) != null) return;
         // Do not let an unsupported item click through the hull into terrain.
         event.setCanceled(true);
-        event.setSwingHand(true);
-        if (event.getHand() == InteractionHand.MAIN_HAND)
-            send(cabin, event.isUseItem() ? CabinInput.USE : CabinInput.BREAK);
+        event.setSwingHand(event.isUseItem());
+        if (event.getHand() != InteractionHand.MAIN_HAND) return;
+        if (event.isUseItem()) send(cabin, CabinInput.USE);
     }
 
-    static void send(CabinEntity cabin, int action) {
+    private static void send(CabinEntity cabin, int action) { send(cabin, action, null); }
+
+    static void send(CabinEntity cabin, int action, BlockPos target) {
         var mc = Minecraft.getInstance();
         var p = mc.player;
         if (!mc.level.hasChunk(cabin.chunkPosition().x, cabin.chunkPosition().z)) return;
@@ -221,10 +251,9 @@ public final class CabinClient {
             else if (epoch == cabin.epoch() && Math.abs(yaw - lastYaw) < .001 && pitch == lastPitch
                     && p.tickCount % 5 != 0) return;
         }
-        var hit = action == CabinInput.MOVE ? null : cabin.look(p, yaw, pitch);
-        PacketDistributor.sendToServer(new CabinInput(cabin.getId(), cabin.epoch(), cabin.session(p), sequence, keys, yaw, pitch, action,
-                hit == null ? 0 : CabinInput.code(hit.block()), hit == null ? 0 : CabinInput.code(hit.adjacent()),
-                cabin.revision()));
+        var hit = action == CabinInput.MOVE || action == CabinInput.ABORT ? null : cabin.look(p, yaw, pitch);
+        if (target != null && (hit == null || !target.equals(cabin.storage(hit.block())))) return;
+        PacketDistributor.sendToServer(CabinInput.of(cabin, p, sequence, keys, yaw, pitch, action, hit));
         if (action != CabinInput.MOVE) return;
         previous = keys;
         epoch = cabin.epoch();

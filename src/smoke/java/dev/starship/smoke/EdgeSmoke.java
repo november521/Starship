@@ -58,7 +58,7 @@ final class EdgeSmoke {
             case 34 -> {
                 var hit = c.look(p, 0, 90);
                 PacketDistributor.sendToServer(new CabinInput(c.getId(), c.epoch(), c.session(p), 0, 0, 0, 90, CabinInput.USE,
-                        CabinInput.code(hit.block()), Deck.index(new Cell(2, 0, 3)), c.revision()));
+                        CabinInput.code(hit.block()), Deck.index(new Cell(2, 0, 3)), 0, 0));
             }
             case 43 -> {
                 check(c.blocks().isEmpty(), "spoofed cell accepted");

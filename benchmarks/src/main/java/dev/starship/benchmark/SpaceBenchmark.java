@@ -23,12 +23,16 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @Mod("spacebenchmark")
 @EventBusSubscriber(modid = "spacebenchmark", value = Dist.CLIENT)
 public final class SpaceBenchmark {
     private static final Chamber chamber = new Chamber();
+    private static final boolean DIG = Boolean.getBoolean("spacebenchmark.dig");
     private static final boolean QUICK = Boolean.getBoolean("spacebenchmark.quick");
     private static final int WARM = QUICK ? 120 : 400;
     private static final int WINDOW = QUICK ? 100 : 500;
@@ -91,7 +95,29 @@ public final class SpaceBenchmark {
         Files.writeString(Path.of("measurements.txt"), line, StandardOpenOption.APPEND);
     }
 
+    @SubscribeEvent public static void speed(PlayerEvent.BreakSpeed event) {
+        if (!DIG) return;
+        var player = event.getEntity();
+        System.out.println("DigSpeed " + player.tickCount + " side=" + (player.level().isClientSide ? "client" : "server")
+                + " onGround=" + player.onGround() + " speed=" + event.getNewSpeed() + " at=" + event.getPosition());
+    }
+
+    @SubscribeEvent public static void action(PlayerInteractEvent.LeftClickBlock event) {
+        if (!DIG) return;
+        System.out.println("DigAction " + event.getEntity().tickCount + " side=" + event.getSide()
+                + " action=" + event.getAction() + " at=" + event.getPos());
+    }
+
+    @SubscribeEvent public static void broken(BlockEvent.BreakEvent event) {
+        if (DIG) System.out.println("DigEvent " + event.getPlayer().tickCount + " at=" + event.getPos());
+    }
+
+    @SubscribeEvent public static void beforeInput(ClientTickEvent.Pre event) {
+        if (DIG) MiningComparison.before(Minecraft.getInstance());
+    }
+
     @SubscribeEvent public static void tick(ClientTickEvent.Post event) throws IOException {
+        if (DIG && time >= 180) MiningComparison.syntheticFocus(Minecraft.getInstance(), false);
         if (++elapsed > 12000) throw new IllegalStateException("Measurement timeout");
         var mc = Minecraft.getInstance();
         if (!hidden && !Boolean.getBoolean("spacebenchmark.show")) {
@@ -146,6 +172,10 @@ public final class SpaceBenchmark {
             }
         }
         if (time < 180) return;
+        if (DIG) {
+            MiningComparison.step(mc, chamber, time - 180);
+            return;
+        }
         if (!p.isCreative() || p.isSpectator() || !mc.options.hideGui || Math.abs(p.getXRot()) > 1)
             throw new IllegalStateException("Player mode or camera changed during sample");
         int duration = WARM + WINDOW * RUNS + 1;

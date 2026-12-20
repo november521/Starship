@@ -51,8 +51,7 @@ final class CabinSmoke {
         var hit = ship.look(p, yaw, pitch);
         check(hit != null, "no hit");
         System.out.println("G0 click " + hit);
-        PacketDistributor.sendToServer(new CabinInput(ship.getId(), ship.epoch(), ship.session(p), 0, 0, yaw, pitch, action,
-                CabinInput.code(hit.block()), CabinInput.code(hit.adjacent()), ship.revision()));
+        PacketDistributor.sendToServer(CabinInput.of(ship, p, 0, 0, yaw, pitch, action, hit));
     }
 
     private static boolean serverCheck(Minecraft mc, boolean drift) {

@@ -54,9 +54,8 @@ final class WorkshopSmoke {
         var hit = ship.look(p, yaw, pitch);
         check(hit != null && cell.equals(placing ? hit.adjacent() : hit.block()), "ray " + cell + " got " + hit);
         System.out.println("Workshop input " + cell + " item=" + p.getMainHandItem() + " face=" + hit);
-        PacketDistributor.sendToServer(new CabinInput(ship.getId(), ship.epoch(), ship.session(p), 0,
-                sneak ? CabinInput.SECONDARY : 0, yaw, pitch, action, CabinInput.code(hit.block()),
-                CabinInput.code(hit.adjacent()), ship.revision()));
+        PacketDistributor.sendToServer(CabinInput.of(ship, p, 0, sneak ? CabinInput.SECONDARY : 0,
+                yaw, pitch, action, hit));
     }
 
     static void floor(Minecraft mc, CabinEntity ship, Cell cell) {
@@ -123,14 +122,17 @@ final class WorkshopSmoke {
                 check(s.visual(FEED) instanceof ChestBlockEntity chest && chest.getOpenNess(1) > .6f, "openers");
                 swap(mc, 0, 5);
             }
-            case 230 -> p.closeContainer();
+            case 230 -> {
+                p.closeContainer();
+                hold(mc, "minecraft:diamond_sword");
+            }
             case 245 -> {
                 check(s.blocks().get(FURNACE).getValue(AbstractFurnaceBlock.LIT), "automation");
                 check(((ChestBlockEntity) s.visual(FEED)).getOpenNess(1) < .1f, "lid remained open");
                 click(mc, s, FURNACE, .35, CabinInput.BREAK, false, false);
             }
             case 260 -> {
-                check(s.blocks().containsKey(FURNACE), "deleted occupied inventory");
+                check(s.blocks().containsKey(FURNACE), "creative sword broke a furnace");
                 hold(mc, "minecraft:redstone_lamp");
             }
             case 274 -> floor(mc, s, LAMP);
@@ -211,7 +213,7 @@ final class WorkshopSmoke {
                 check(!s.blocks().containsKey(HOPPER) && p.getInventory().countItem(Items.IRON_INGOT) == 2,
                         "break empty machine or inventory mismatch");
                 Files.writeString(Path.of("result.txt"),
-                        "PASS hand-built furnace, shift hopper, chest lid and slots, 2 ingots, break protection, lever and delayed lamp, crafting, sleep/reboard " + id);
+                        "PASS hand-built furnace, shift hopper, chest lid and slots, 2 ingots, creative sword respects canAttackBlock, lever and delayed lamp, crafting, sleep/reboard " + id);
                 mc.stop();
             }
         }

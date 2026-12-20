@@ -52,7 +52,7 @@ public final class Starship {
         bus.addListener(CabinInput::register);
         NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
         NeoForge.EVENT_BUS.addListener(Starship::onToss);
-        NeoForge.EVENT_BUS.addListener(Starship::onLoginTick);
+        NeoForge.EVENT_BUS.addListener(Starship::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);
         NeoForge.EVENT_BUS.addListener(new ShipCommands(DAYLIGHT, GUNGNIR)::register);
     }
@@ -64,10 +64,13 @@ public final class Starship {
         }
     }
 
-    private static void onLoginTick(PlayerTickEvent.Post event) {
+    private static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer p) {
             CabinEntity.recover(p);
-            DockIndex.sample(p);
+            var cabin = CabinEntity.current(p);
+            if (cabin == null) DockIndex.sample(p);
+            // Player.doTick only sees terrain. Restore the deck contact for native game mode and movement.
+            else CabinEntity.applyFooting(p, cabin.supported(p));
         }
     }
 

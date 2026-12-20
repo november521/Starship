@@ -25,3 +25,17 @@ python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/meas
 - `ServerTickEvent.Pre` 到 `Post` 是集成服务端事件间耗时，包含测试位姿写入，无法覆盖其他线程的全部工作。连续 `RenderFrameEvent.Post` 之间是客户端帧间隔，包含其他客户端工作。图形窗口隐藏，系统合成和显示器实际呈现开销不同。结果不能直接换算成游玩时屏幕 FPS。
 - 一份 CSV 的两列是独立时间序列，单位纳秒。同一行的两个值没有一一对应的意义。汇总器先在各窗口取向上取整的百分位，再对同一 JAR 的各窗口取中位数。最大值取所有窗口的最大值。相同环境、通过完整场景、采样长度合格的样本才进入汇总。报告实际窗口数、尾部和最大值，不能只选最快一段。
 - `subject.txt` 记录 JAR 摘要，`environment.txt` 记录游戏实际使用的显卡与设置，`measurements.txt` 给出各窗口的初步统计。`summarize.py` 只需要 Python 标准库。
+
+## 挖掘行为对照
+
+在相同机器上分别装 Starship、Sable、只含 NeoForge 和测试夹具的原版地面。最后一组不传 `subject`。这组测行为，不计入上面任何性能样本。
+
+```powershell
+.\gradlew.bat -p benchmarks -Pdig -Pengine=starship -Psample=digA '-Psubject=../build/libs/starship-0.1.0-alpha.13.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -Pengine=sable -Psample=digB '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -Pengine=terrain -Psample=digV runClient
+```
+
+每次按下攻击键前检查原版准星命中和交互距离。在同一局部坐标对准连续三块石头。第 25 刻按住，50 刻松手。换生存铁镐，第 91 刻开始挖、94 刻打断，120 刻再挖。154 刻重建为放有七颗绿宝石的木桶，185 刻开始创造破坏，220 刻合计玩家背包和附近掉落实体。夹具仅在独立游戏进程里驱动按键，不接管桌面鼠标。
+
+每个目录的 `mining.txt` 记录客户端测试刻和服务端实际状态。掩码的最低三位依次代表从近到远三块石头，1 表示该格仍有方块。工具耐久为客户端观察值，离散采样无法确定首次同步刻。可在启动日志里找 `DigAction`、`DigEvent` 和 `DigSpeed`。比较服务端同一动作的结束与开始之差，三个进程的绝对世界刻可以不同。用 `breaking.png` 复核裂纹，`result.txt` 需报告 PASS。

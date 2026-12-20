@@ -247,6 +247,10 @@ public final class ClientSmoke {
 
     private static boolean hidden;
 
+    @SubscribeEvent public static void before(ClientTickEvent.Pre event) {
+        if (MiningSmoke.held()) MiningSmoke.syntheticFocus(Minecraft.getInstance(), true);
+    }
+
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void after(ClientTickEvent.Post event) throws IOException {
         if (!Boolean.getBoolean("starship.smoke")) return;
@@ -255,6 +259,7 @@ public final class ClientSmoke {
             org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
             hidden = true;
         }
+        if (MiningSmoke.held()) MiningSmoke.syntheticFocus(mc, false);
         // Automated input owns the camera only in this isolated Gradle test instance.
         if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
@@ -309,6 +314,10 @@ public final class ClientSmoke {
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
         if (cabinTest) {
+            if ("mining".equals(scenario) || "modmining".equals(scenario)) {
+                MiningSmoke.step(mc, ++tick, scenario.equals("modmining"));
+                return;
+            }
             if (dock) {
                 DockSmoke.step(mc, ++tick, scenario);
                 return;

@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -33,7 +35,7 @@ final class LooseCargo {
     }
 
     /** Items ejected by an actual machine are moved as the same entity; never copy its stack. */
-    void accept(CabinEntity cabin, ItemEntity item, Point position, Deck deck) {
+    void accept(CabinEntity cabin, Entity item, Point position, Deck deck) {
         double x = deck.size().halfWidth() - .125, z = deck.size().halfLength() - .125;
         var body = Walker.item(new Point(Math.clamp(position.x(), -x, x),
                 Math.clamp(position.y(), 0, deck.size().height() - .25), Math.clamp(position.z(), -z, z)));
@@ -82,7 +84,11 @@ final class LooseCargo {
     }
 
     boolean ready(ServerLevel level) {
-        return items.keySet().stream().allMatch(id -> level.getEntity(id) instanceof ItemEntity item && item.isAlive());
+        return items.keySet().stream().allMatch(id -> supported(level.getEntity(id)));
+    }
+
+    private static boolean supported(Entity e) {
+        return (e instanceof ItemEntity || e instanceof ExperienceOrb) && e.isAlive();
     }
 
     void tick(CabinEntity cabin, Deck deck) {
@@ -90,8 +96,8 @@ final class LooseCargo {
         var level = (ServerLevel) cabin.level();
         var pose = cabin.pose();
         items.entrySet().removeIf(entry -> {
-            var entity = level.getEntity(entry.getKey());
-            if (!(entity instanceof ItemEntity item) || !item.isAlive()) return cabin.tickCount > 20;
+            var item = level.getEntity(entry.getKey());
+            if (!supported(item)) return cabin.tickCount > 20;
             var body = entry.getValue();
             if (!body.fits(deck)) {
                 body = nearestFree(body.feet(), deck);

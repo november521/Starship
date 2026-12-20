@@ -43,7 +43,7 @@ final class CrewProjection {
         var next = state.feet();
         var at = ship.pose().world(next);
         player.setDeltaMovement(Vec3.ZERO);
-        player.setOnGround(state.supported());
+        CabinEntity.applyFooting(player, state.supported());
         player.resetFallDistance();
         if (player.isSprinting() != state.sprinting()) player.setSprinting(state.sprinting());
         player.setPose(state.crouching() ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);

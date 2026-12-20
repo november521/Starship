@@ -46,7 +46,7 @@ public final class CabinMenus {
                 && scoped(binding.ship, player, original);
     }
 
-    private static boolean scoped(CabinEntity ship, ServerPlayer player, BooleanSupplier action) {
+    static boolean scoped(CabinEntity ship, ServerPlayer player, BooleanSupplier action) {
         var previous = CURRENT.get();
         var grid = ship.workshop().grid;
         var eye = grid.absolute(ship.feet(player)).add(0, player.getEyeHeight(), 0);
@@ -68,11 +68,15 @@ public final class CabinMenus {
         return border.isWithinBounds(world.x(), world.z());
     }
 
-    /** This is called only for storage addresses during a validated use or stillValid call. */
+    /** HUDs can ask about a real local hit. The server requires an already validated interaction. */
     public static boolean reachable(Player player, BlockPos pos, double padding) {
+        double range = player.blockInteractionRange() + padding;
+        if (player.level().isClientSide) {
+            var column = CabinColumns.of(player.level()).at(pos);
+            return column != null && column.clientReach(player, pos, range);
+        }
         var context = CURRENT.get();
         if (context == null || context.player != player || !context.grid.ticking(pos)) return false;
-        double range = player.blockInteractionRange() + padding;
         return new AABB(pos).distanceToSqr(context.eye) < range * range;
     }
 

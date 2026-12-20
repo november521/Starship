@@ -67,7 +67,7 @@ public final class DockIndex {
         var nearby = docks.byChunk.get(p.chunkPosition().toLong());
         var previous = docks.approaches.remove(p);
         if (nearby == null || p.isPassenger() || p.isSpectator() || p.getAbilities().flying
-                || !ShipAccess.operate(p) || CabinEntity.current(p) != null) return;
+                || !ShipAccess.aboard(p)) return;
         Sample candidate = null;
         double closest = Double.POSITIVE_INFINITY;
         var feet = new Point(p.getX(), p.getY(), p.getZ());
@@ -103,8 +103,8 @@ public final class DockIndex {
             var query = new Contact(ship.pose(), area, out);
             var opening = ship.plan().opening;
             for (var panel : opening.panels()) query.add(panel);
-            if (!p.isCreative() || p.getAbilities().flying || ship.travelling()
-                    || p instanceof ServerPlayer server && !ShipAccess.operate(server)) {
+            if (p.getAbilities().flying || ship.travelling()
+                    || p instanceof ServerPlayer server && !ShipAccess.aboard(server)) {
                 query.add(opening.gate());
             } else if (query.local.minZ() <= opening.edge() + 3.5 && query.local.maxZ() >= opening.edge()) {
                 // A player can obstruct the entrance with ordinary blocks, including a fence or door.

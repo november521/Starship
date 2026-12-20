@@ -90,6 +90,14 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
         if (getLevel() instanceof ServerLevel server) server.getChunkSource().broadcast(cabin, packet);
     }
 
+    boolean clientReach(Player player, BlockPos pos, double range) {
+        if (!getLevel().isClientSide || !ticking(pos) || player.level() != getLevel()) return false;
+        var feet = cabin.feet(player);
+        if (feet == null) return false;
+        var eye = grid.absolute(feet).add(0, player.getEyeHeight(), 0);
+        return new AABB(pos).distanceToSqr(eye) < range * range;
+    }
+
     public boolean ticking(BlockPos p) { return active && grid.ticking(p); }
 
     void mark(BlockPos p) {

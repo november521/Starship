@@ -5,7 +5,6 @@ import dev.starship.space.cabin.Deck;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
@@ -16,17 +15,16 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.BlockHitResult;
-import net.neoforged.neoforge.capabilities.Capabilities;
 
 /** Translate a server-verified local ray into one ordinary block use. No client-supplied world coordinates. */
 final class CabinInteraction {
-    private static Direction face(Deck.Hit hit) {
+    static Direction face(Deck.Hit hit) {
         var to = hit.adjacent();
         var from = hit.block();
         return Direction.fromDelta(to.x() - from.x(), to.y() - from.y(), to.z() - from.z());
     }
 
-    private static BlockHitResult inRoom(CabinGrid grid, Deck.Hit hit) {
+    static BlockHitResult inRoom(CabinGrid grid, Deck.Hit hit) {
         return new BlockHitResult(grid.absolute(hit.contact()), face(hit), grid.pos(hit.block()), false);
     }
 
@@ -88,30 +86,6 @@ final class CabinInteraction {
 
     private static void unsupported(ServerPlayer player) {
         player.displayClientMessage(Component.translatable("starship.g0.unsupported"), true);
-    }
-
-    static void destroy(CabinInterior interior, ServerPlayer player, Cell cell) {
-        var room = interior.room();
-        if (room == null || !room.grid.size.contains(cell) || room.state(cell).isAir()) return;
-        if (room.machine(cell) instanceof Container container && !container.isEmpty()
-                || holdsItems(room, cell, null)) {
-            player.displayClientMessage(Component.translatable("starship.g0.empty_first"), true);
-            return;
-        }
-        for (var side : Direction.values()) {
-            if (holdsItems(room, cell, side)) {
-                player.displayClientMessage(Component.translatable("starship.g0.empty_first"), true);
-                return;
-            }
-        }
-        if (player.gameMode.destroyBlock(room.pos(cell))) interior.publish(false);
-    }
-
-    private static boolean holdsItems(Workshop room, Cell cell, Direction side) {
-        var items = room.level.getCapability(Capabilities.ItemHandler.BLOCK, room.pos(cell), side);
-        if (items != null) for (int i = 0; i < items.getSlots(); i++)
-            if (!items.getStackInSlot(i).isEmpty()) return true;
-        return false;
     }
 
     private CabinInteraction() {}

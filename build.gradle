@@ -154,6 +154,17 @@ enable-rcon=false
                 new File(dir, 'crew.txt').text = 'STARTING'
                 for (String name : ['G0Pilot', 'G0Mate']) new File(dir, name + '.txt').text = ''
             }
+            // Fail before starting a JVM if this isolated configuration is ever written elsewhere.
+            it.workingDir(dir)
+            def settings = new Properties()
+            new File(dir, 'server.properties').withInputStream { settings.load(it) }
+            if (it.workingDir.canonicalFile != dir.canonicalFile || settings['server-ip'] != '127.0.0.1' ||
+                    settings['level-name'] != 'g0-test-only' || settings['enable-rcon'] != 'false' ||
+                    settings['enable-query'] != 'false' || (crew
+                    ? !(settings['max-players'] == '2' && settings['white-list'] == 'true' &&
+                            settings['enforce-whitelist'] == 'true' && settings['server-port'].toInteger() > 0)
+                    : !(settings['online-mode'] == 'true' && settings['server-port'] == '0')))
+                throw new GradleException('Invalid loopback test configuration')
             new File(dir, 'result.txt').text = 'RUNNING'
         }
         doLast {

@@ -209,6 +209,11 @@ final class Chamber {
         }
     }
 
+    BlockPos target(int depth) {
+        // The editable test stack is attached to the floor in front of the player's eye.
+        return stored.getFirst().offset(15, 2, 32 + depth);
+    }
+
     void verify(ServerLevel level) {
         for (int i = 0; i < cells.size(); i++) {
             var pos = stored.get(i);

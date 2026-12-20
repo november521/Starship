@@ -35,7 +35,8 @@ final class CrewClient {
     private static final String NAME = MATE ? "G0Mate" : "G0Pilot";
     private static final Path DIR = Path.of("../server-crew");
     private static final StringBuilder rows = new StringBuilder("tick,x,y,z,step,otherX,otherY,otherZ,bodyError,headError,otherLegSpeed\n");
-    private static int elapsed, phase, tick, samples, legs, crouches, jumps;
+    private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing;
+    private static final Cell TARGET = new Cell(0, 0, 1);
     private static Point previous, previousOther;
     private static double maxOtherStep, maxOtherRise;
     private static double maxError, maxStep, firstStep, headError;
@@ -119,6 +120,7 @@ final class CrewClient {
     }
 
     static void step(Minecraft mc) throws IOException {
+        check(!(mc.screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen), "unexpected disconnect");
         check(++elapsed < 6800, "timeout " + mc.screen);
         if (!Files.exists(DIR.resolve("crew.txt"))) return;
         String command = Files.readString(DIR.resolve("crew.txt")).trim();
@@ -162,8 +164,41 @@ final class CrewClient {
                 report("DONE " + feet.x() + " " + feet.y() + " " + feet.z());
             }
         }
-        if (phase == 4 && command.equals("FINISH")) {
-            var result = "PASS " + NAME + " samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
+        if (phase == 4 && command.equals("SHARE")) {
+            if (ship == null || p.isCreative() || !p.getMainHandItem().is(Items.DIAMOND_PICKAXE)
+                    || ship.blocks().get(TARGET) == null) return;
+            switch (++sharing) {
+                case 10 -> MiningSmoke.attack(mc, ship, TARGET);
+                case 50 -> {
+                    check(ship.damage.miners(TARGET) == 2 && ship.damage.stageAt(TARGET) > 0,
+                            "missing simultaneous cracks " + ship.damage.cracks());
+                    if (!MATE) MiningSmoke.release(mc);
+                }
+                case 80 -> {
+                    check(ship.damage.miners(TARGET) == 1 && ship.damage.stageAt(TARGET) > 0,
+                            "one player stopped both miners " + ship.damage.cracks());
+                    if (MATE) MiningSmoke.release(mc);
+                }
+                case 104 -> {
+                    check(ship.damage.cracks().isEmpty() && ship.blocks().containsKey(TARGET)
+                            && p.getMainHandItem().getDamageValue() == 0, "aborted obsidian");
+                    report("ABORTED");
+                }
+            }
+        }
+        if (phase == 5 && command.equals("RACE")) {
+            check(ship != null, "lost cabin before contested break");
+            switch (++racing) {
+                case 12 -> MiningSmoke.attack(mc, ship, TARGET);
+                case 41 -> MiningSmoke.release(mc);
+                case 64 -> {
+                    check(ship.damage.cracks().isEmpty() && !ship.blocks().containsKey(TARGET), "ghost block or damage");
+                    report("MINED");
+                }
+            }
+        }
+        if (phase == 6 && command.equals("FINISH")) {
+            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
                     + " maxOtherStep=" + maxOtherStep + " maxOtherRise=" + maxOtherRise
                     + " firstStep=" + firstStep + " maxStep=" + maxStep + " legSamples=" + legs + " crouchSamples=" + crouches
                     + " airborneSamples=" + jumps + " maxReplayError=" + trackingError + " delayed=" + DELAY.count
