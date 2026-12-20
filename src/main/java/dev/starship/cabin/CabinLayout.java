@@ -30,10 +30,19 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Collision and visual state only. Machines own their inventories. */
 final class CabinLayout {
-    static final int SIZE = Deck.WIDTH * Deck.LENGTH * Deck.HEIGHT;
     private static final TagKey<Block> EXCLUDED = TagKey.create(Registries.BLOCK,
             ResourceLocation.fromNamespaceAndPath("starship", "cabin_excluded"));
-    final Deck deck = new Deck();
+    private CabinPlan plan = CabinPlan.TRIAL;
+    Deck deck = new Deck();
+
+    CabinPlan plan() { return plan; }
+
+    void configure(CabinPlan next) {
+        if (next == plan) return;
+        if (!cells.isEmpty()) throw new IllegalStateException("Cannot resize an occupied grid");
+        plan = next;
+        deck = new Deck(plan.size);
+    }
     private final Map<Cell, BlockState> cells = new HashMap<>();
     final Map<Cell, BlockState> view = Collections.unmodifiableMap(cells);
 
@@ -67,7 +76,7 @@ final class CabinLayout {
         var clicked = cells.get(hit.block());
         if (clicked != null && clicked.canBeReplaced()) return new Placement(hit.block(), material);
         var adjacent = cells.get(target);
-        return Deck.inside(target) && (adjacent == null || adjacent.canBeReplaced()) ? new Placement(target, material) : null;
+        return plan.size.contains(target) && (adjacent == null || adjacent.canBeReplaced()) ? new Placement(target, material) : null;
     }
 
     /** A data pack may opt specific blocks out. No class, namespace, cube or machine filter. */
@@ -76,12 +85,12 @@ final class CabinLayout {
     }
 
     /** Build the movement cache only on edits. During save load, defer mod shapes until neighbours exist. */
-    static CellShape shape(BlockState state, CabinColumn column, Cell cell) {
+    static CellShape shape(BlockState state, CabinGrid grid, Cell cell) {
         if (state.isAir()) return CellShape.EMPTY;
-        if (column == null && !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft"))
+        if (grid == null && !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft"))
             return CellShape.FULL;
-        BlockGetter level = column == null ? EmptyBlockGetter.INSTANCE : column.getLevel();
-        var pos = column == null ? BlockPos.ZERO : column.pos(cell);
+        BlockGetter level = grid == null ? EmptyBlockGetter.INSTANCE : grid.getLevel();
+        var pos = grid == null ? BlockPos.ZERO : grid.pos(cell);
         var collision = state.getCollisionShape(level, pos);
         var outline = state.getShape(level, pos);
         if (collision == Shapes.block() && outline == collision) return CellShape.FULL;
@@ -104,10 +113,10 @@ final class CabinLayout {
 
     boolean put(Cell cell, BlockState state) { return put(cell, state, null); }
 
-    boolean put(Cell cell, BlockState state, CabinColumn column) {
+    boolean put(Cell cell, BlockState state, CabinGrid grid) {
         var previous = cells.getOrDefault(cell, Blocks.AIR.defaultBlockState());
-        if (previous == state && (state.isAir() || column == null)) return false;
-        var next = shape(state, column, cell);
+        if (previous == state && (state.isAir() || grid == null)) return false;
+        var next = shape(state, grid, cell);
         if (previous == state && next.equals(deck.shape(cell))) return false;
         if (state.isAir()) cells.remove(cell);
         else cells.put(cell, state);
@@ -115,13 +124,13 @@ final class CabinLayout {
         return true;
     }
 
-    void rebuild(CabinColumn column) {
-        cells.forEach((c, state) -> deck.set(c, shape(state, column, c)));
+    void rebuild(CabinGrid grid) {
+        cells.forEach((c, state) -> deck.set(c, shape(state, grid, c)));
     }
 
     CompoundTag save() {
         var data = new CompoundTag();
-        cells.forEach((cell, state) -> data.put(Integer.toString(Deck.index(cell)), NbtUtils.writeBlockState(state)));
+        cells.forEach((cell, state) -> data.put(Integer.toString(plan.size.index(cell)), NbtUtils.writeBlockState(state)));
         return data;
     }
 
@@ -132,10 +141,12 @@ final class CabinLayout {
 
     boolean load(CompoundTag data) {
         clear();
-        for (int i = 0; i < SIZE; i++) {
-            String key = Integer.toString(i);
-            if (data.contains(key))
-                put(Deck.cell(i), NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), data.getCompound(key)));
+        for (String key : data.getAllKeys()) {
+            int i;
+            try { i = Integer.parseInt(key); }
+            catch (NumberFormatException invalid) { return false; }
+            if (i < 0 || i >= plan.size.volume() || !Integer.toString(i).equals(key)) return false;
+            put(plan.size.cell(i), NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), data.getCompound(key)));
         }
         return cells.size() == data.size() && save().equals(data);
     }

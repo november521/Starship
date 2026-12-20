@@ -12,9 +12,11 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 试飞
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.10.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.11.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
 
-**Alpha.10 先试移动舱**　在超平坦创造测试世界里输入 `/starship g0 spawn`，再输入 `/starship g0 orbit`。用 WASD 走动，空格跳，按住 Shift 潜行，Ctrl + W 冲刺。按 V 打开舱内面板。试试橡木门、两段栅栏、床、发射器，或直接摆放其他模组的设备。输入 `/starship g0 help` 查看按键，`/starship g0 leave` 离舱。详见[自由建造试飞与已知边界](docs/g0-9-acceptance.md)和[通用移动空间引擎计划](docs/g0-engine.md)。
+**Alpha.11 大机库**　在开阔的超平坦创造世界中开启命令，输入 `/starship g0 hangar`。机库内部为 31 × 64 × 8 格。用 `/starship g0 orbit` 让它转弯，走到另一头放置箱子、红石灯和机器。见[大机库验收](docs/g0-10-acceptance.md)和[独立性能对照](benchmarks/README.md)。
+
+**小型移动舱**　在超平坦创造测试世界里输入 `/starship g0 spawn`，再输入 `/starship g0 orbit`。用 WASD 走动，空格跳，按住 Shift 潜行，Ctrl + W 冲刺。按 V 打开舱内面板。试试橡木门、两段栅栏、床、发射器，或直接摆放其他模组的设备。输入 `/starship g0 help` 查看按键，`/starship g0 leave` 离舱。详见[自由建造试飞与已知边界](docs/g0-9-acceptance.md)和[通用移动空间引擎计划](docs/g0-engine.md)。
 
 > 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。试验舱已在本机双客户端专服验证。公网、光影与大型整合包仍待验证。
 

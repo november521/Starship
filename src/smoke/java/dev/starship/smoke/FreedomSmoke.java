@@ -41,7 +41,7 @@ final class FreedomSmoke {
         return world;
     }
 
-    private static void use(Minecraft mc, CabinEntity ship, Cell cell, double y) {
+    static void use(Minecraft mc, CabinEntity ship, Cell cell, double y) {
         var p = mc.player;
         var feet = ship.feet(p);
         double dx = cell.x() - feet.x(), dz = cell.z() + .5 - feet.z();

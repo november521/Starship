@@ -1,0 +1,27 @@
+# 巨构测试舱
+
+独立的 NeoForge 客户端工程。每次只装一个被测 JAR。测试工程、测试依赖和测量代码均不打入星舰模组。比较的是两种实现下相同厚壁舱室的开销。结果无法代表任意飞船、全功能通用物理、独立服务端或光影整合包。
+
+## 重跑
+
+使用 JDK 21，在仓库根目录运行。准备同一份 Sable 2.0.6 的 1.21.1 NeoForge JAR，放在本地 `build/subjects/sable.jar`。本项目不分发它。下方的路径从 `benchmarks` 解析。复查旧版本时应把星舰 JAR 参数替换为对应发行物，并核对 SHA-256。
+
+```powershell
+.\gradlew.bat build
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=A1 '-Psubject=../build/libs/starship-0.1.0-alpha.11.jar' runClient
+.\gradlew.bat -p benchmarks -Pengine=sable -Psample=B1 '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pengine=sable -Psample=B2 '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=A2 '-Psubject=../build/libs/starship-0.1.0-alpha.11.jar' runClient
+python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/measure-B1 benchmarks/build/measure-B2 benchmarks/build/measure-A2
+```
+
+需要图形环境。自动测试会隐藏自己的窗口。若只检查流程可加 `-Pquick`，缩短后的数字不得与正式样本混用。使用新样本名，避免误用旧的存档或旧的性能数据。控制台应报告成功，样本目录的 `result.txt` 需以 PASS 开头。程序重启之间不要改变系统电源模式、操作显卡或并行启动其他游戏。
+
+## 负载与核验
+
+- 原版超平坦世界，种子 7，和平，创造。1280 × 720，视距 6，模拟距离 5，关闭垂直同步，最大帧率设置为 260（无限制档位）。每轮重建一个世界和一个 31 × 64 × 8 格舱室，挖出 15 × 24 × 6 格空腔。共 13,712 格普通方块，材质为平滑石头、平滑石英、灰色混凝土和海晶灯。无方块实体。玩家静止站在相同的局部位置。
+- 分四段运行。先静止，然后沿 Z 轴以 200 刻为周期往返 32 格，再绕垂直轴每刻转 0.6 度，最后停止旋转，每 5 刻在正前方替换一格石英和蓝色混凝土。每段预热 400 个客户端刻，取三个连续的 500 刻窗口。采样外保存实机截图。每段结束逐格校验所有方块。平移阶段检查船体和镜头位移，转向检查实际角度。编辑结束复原墙体。
+- 两端均在测试中按预设轨迹写入变换。Sable 使用公开的组装入口和刚体位姿接口，保留它自己的物理系统。星舰使用机库的位置更新入口，带独立外壳及船员控制。两者没有执行同一套碰撞求解、寻路或地形探测。Sable 接近超平坦地面，星舰的甲板高 6 格。方块光、环境遮蔽、最低照明、外壳绘制、世界 Y 坐标存在差异。
+- `ServerTickEvent.Pre` 到 `Post` 是集成服务端事件间耗时，包含测试位姿写入，无法覆盖其他线程的全部工作。连续 `RenderFrameEvent.Post` 之间是客户端帧间隔，包含其他客户端工作。图形窗口隐藏，系统合成和显示器实际呈现开销不同。结果不能直接换算成游玩时屏幕 FPS。
+- 一份 CSV 的两列是独立时间序列，单位纳秒。同一行的两个值没有一一对应的意义。汇总器先在各窗口取向上取整的百分位，再对同一 JAR 的各窗口取中位数。最大值取所有窗口的最大值。相同环境、通过完整场景、采样长度合格的样本才进入汇总。报告实际窗口数、尾部和最大值，不能只选最快一段。
+- `subject.txt` 记录 JAR 摘要，`environment.txt` 记录游戏实际使用的显卡与设置，`measurements.txt` 给出各窗口的初步统计。`summarize.py` 只需要 Python 标准库。

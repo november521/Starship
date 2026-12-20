@@ -52,6 +52,7 @@ public final class CabinClient {
     @SubscribeEvent public static void left(EntityLeaveLevelEvent event) {
         if (!event.getLevel().isClientSide) return;
         if (event.getEntity() instanceof CabinEntity cabin) {
+            CabinMeshes.release(cabin);
             TRACKED.remove(cabin);
             PREVIOUS.values().removeIf(entry -> entry.ship == cabin);
         }
@@ -60,7 +61,11 @@ public final class CabinClient {
 
     @SubscribeEvent public static void unloaded(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
-            TRACKED.removeIf(ship -> ship.level() == event.getLevel());
+            TRACKED.removeIf(ship -> {
+                if (ship.level() != event.getLevel()) return false;
+                CabinMeshes.release(ship);
+                return true;
+            });
             PREVIOUS.keySet().removeIf(p -> p.level() == event.getLevel());
             if (current != null && current.level() == event.getLevel()) current = null;
         }
@@ -69,7 +74,7 @@ public final class CabinClient {
     public static CabinEntity active() {
         var mc = Minecraft.getInstance();
         if (current == null || current.isRemoved() || mc.player == null || current.level() != mc.level
-                || mc.player.isPassenger() || !current.contains(mc.player) || current.distanceToSqr(mc.player) > 256)
+                || mc.player.isPassenger() || !current.contains(mc.player) || !current.nearby(mc.player, 6))
             return null;
         return current;
     }
@@ -217,7 +222,7 @@ public final class CabinClient {
         }
         var hit = action == CabinInput.MOVE ? null : cabin.look(p, yaw, pitch);
         PacketDistributor.sendToServer(new CabinInput(cabin.getId(), cabin.epoch(), cabin.session(p), sequence, keys, yaw, pitch, action,
-                hit == null ? 255 : CabinInput.code(hit.block()), hit == null ? 255 : CabinInput.code(hit.adjacent()),
+                hit == null ? 0 : CabinInput.code(hit.block()), hit == null ? 0 : CabinInput.code(hit.adjacent()),
                 cabin.revision()));
         if (action != CabinInput.MOVE) return;
         previous = keys;

@@ -21,7 +21,7 @@ public final class CabinMenus {
     public record Binding(AbstractContainerMenu menu, CabinEntity ship, Cell cell, Block block,
                           BlockEntity machine, int epoch) {}
 
-    private record Scope(ServerPlayer player, CabinColumn column, Vec3 eye) {}
+    private record Scope(ServerPlayer player, CabinGrid grid, Vec3 eye) {}
     private static final ThreadLocal<Scope> CURRENT = new ThreadLocal<>();
 
     static void interact(CabinEntity ship, ServerPlayer player, Cell cell, Runnable action) {
@@ -48,9 +48,9 @@ public final class CabinMenus {
 
     private static boolean scoped(CabinEntity ship, ServerPlayer player, BooleanSupplier action) {
         var previous = CURRENT.get();
-        var column = ship.workshop().column;
-        var eye = column.absolute(ship.feet(player)).add(0, player.getEyeHeight(), 0);
-        CURRENT.set(new Scope(player, column, eye));
+        var grid = ship.workshop().grid;
+        var eye = grid.absolute(ship.feet(player)).add(0, player.getEyeHeight(), 0);
+        CURRENT.set(new Scope(player, grid, eye));
         try {
             return action.getAsBoolean();
         } finally {
@@ -62,16 +62,16 @@ public final class CabinMenus {
     /** Only a validated interaction may project its own storage address through the real border. */
     public static boolean withinBorder(net.minecraft.world.level.border.WorldBorder border, BlockPos pos) {
         var scope = CURRENT.get();
-        if (scope == null || scope.column.getLevel().getWorldBorder() != border || !scope.column.ticking(pos))
+        if (scope == null || scope.grid.getLevel().getWorldBorder() != border || !scope.grid.ticking(pos))
             return false;
-        var world = scope.column.world(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        var world = scope.grid.world(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         return border.isWithinBounds(world.x(), world.z());
     }
 
     /** This is called only for storage addresses during a validated use or stillValid call. */
     public static boolean reachable(Player player, BlockPos pos, double padding) {
         var context = CURRENT.get();
-        if (context == null || context.player != player || !context.column.ticking(pos)) return false;
+        if (context == null || context.player != player || !context.grid.ticking(pos)) return false;
         double range = player.blockInteractionRange() + padding;
         return new AABB(pos).distanceToSqr(context.eye) < range * range;
     }

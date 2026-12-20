@@ -3,6 +3,7 @@ package dev.starship.cabin;
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.Deck;
 import dev.starship.space.cabin.Walker;
+import dev.starship.space.cabin.SpaceSize;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,8 +34,9 @@ final class LooseCargo {
 
     /** Items ejected by an actual machine are moved as the same entity; never copy its stack. */
     void accept(CabinEntity cabin, ItemEntity item, Point position, Deck deck) {
-        var body = Walker.item(new Point(Math.clamp(position.x(), -3.375, 3.375),
-                Math.clamp(position.y(), 0, 2.75), Math.clamp(position.z(), -3.875, 3.875)));
+        double x = deck.size().halfWidth() - .125, z = deck.size().halfLength() - .125;
+        var body = Walker.item(new Point(Math.clamp(position.x(), -x, x),
+                Math.clamp(position.y(), 0, deck.size().height() - .25), Math.clamp(position.z(), -z, z)));
         if (!body.fits(deck)) body = nearestFree(position, deck);
         var at = cabin.pose().world(body.feet());
         item.setPos(at.x(), at.y(), at.z());
@@ -44,19 +46,28 @@ final class LooseCargo {
 
     private static Walker nearestFree(Point origin, Deck deck) {
         Walker best = null;
+        var size = deck.size();
+        int cx = Math.clamp((int) Math.floor(origin.x() + .5), size.minX(), size.maxX());
+        int cz = Math.clamp((int) Math.floor(origin.z()), size.minZ(), size.maxZ());
+        int cy = Math.clamp((int) Math.floor(origin.y()), 0, size.height() - 1);
+        int limit = Math.max(size.height(), Math.max(size.width(), size.length()));
         double distance = Double.MAX_VALUE;
-        for (int i = 0; i < Deck.WIDTH * Deck.HEIGHT * Deck.LENGTH; i++) {
-            var c = Deck.cell(i);
-            var at = new Point(c.x(), c.y() + .375, c.z() + .5);
-            double d = Math.hypot(Math.hypot(origin.x() - at.x(), origin.z() - at.z()), origin.y() - at.y());
-            if (d >= distance) continue;
-            var candidate = Walker.item(at);
-            if (candidate.fits(deck)) {
-                distance = d;
-                best = candidate;
-            }
+        for (int r = 0; r < limit && distance > (r - 1.) * (r - 1.); r++) {
+            for (int y = Math.max(0, cy - r); y <= Math.min(size.height() - 1, cy + r); y++)
+                for (int z = Math.max(size.minZ(), cz - r); z <= Math.min(size.maxZ(), cz + r); z++)
+                    for (int x = Math.max(size.minX(), cx - r); x <= Math.min(size.maxX(), cx + r); x++) {
+                        if (Math.max(Math.abs(y - cy), Math.max(Math.abs(x - cx), Math.abs(z - cz))) != r) continue;
+                        double dx = x - origin.x(), dy = y + .375 - origin.y(), dz = z + .5 - origin.z();
+                        double d = dx * dx + dy * dy + dz * dz;
+                        if (d >= distance) continue;
+                        var candidate = Walker.item(new Point(x, y + .375, z + .5));
+                        if (candidate.fits(deck)) {
+                            distance = d;
+                            best = candidate;
+                        }
+                    }
         }
-        return best == null ? Walker.item(new Point(0, 2.75, 0)) : best;
+        return best == null ? Walker.item(new Point(0, size.height() - .25, 0)) : best;
     }
 
     List<ItemEntity> within(ServerLevel level, AABB area) {
@@ -102,10 +113,12 @@ final class LooseCargo {
         return data;
     }
 
-    void load(CompoundTag tag) {
+    void load(CompoundTag tag, SpaceSize size) {
+        items.clear();
         for (String key : tag.getAllKeys()) {
             Point point = CabinEntity.decode(tag.getCompound(key));
-            if (Math.abs(point.x()) <= 3.5 && point.y() >= 0 && point.y() <= 2.75 && Math.abs(point.z()) <= 4)
+            if (Math.abs(point.x()) <= size.halfWidth() && point.y() >= 0 && point.y() <= size.height() - .25
+                    && Math.abs(point.z()) <= size.halfLength())
                 items.put(UUID.fromString(key), Walker.item(point));
         }
     }

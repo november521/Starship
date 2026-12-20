@@ -96,12 +96,20 @@ public final class CabinEntity extends Entity {
 
     void accept(CabinDelta delta) {
         int previous = revision();
-        interior.accept(delta);
+        if (!interior.accept(delta)) return;
         // Inventory, light and progress changes do not alter a previously predicted step.
         if (delta.reset() || revision() != previous) view.edited(layout.deck);
     }
 
-    void accept(CrewDelta delta) { view.accept(layout.deck, delta); }
+    void accept(CrewDelta delta) {
+        var size = plan().size;
+        for (var entry : delta.members()) {
+            var at = entry.state().feet();
+            if (Math.abs(at.x()) > size.halfWidth() || Math.abs(at.z()) > size.halfLength()
+                    || at.y() > size.height() - 1.49) return;
+        }
+        view.accept(layout.deck, delta);
+    }
 
     public boolean advanceRemote(Player player, boolean reset) { return view.advanceRemote(player, reset); }
 
@@ -131,6 +139,8 @@ public final class CabinEntity extends Entity {
         return m != null && m.player == p ? m.body.state() : null;
     }
 
+    public CabinSurface surface() { return interior.surface; }
+
     public BlockEntity visual(Cell cell) { return interior.visual(cell); }
     public Pose pose() { return new Pose(getX(), getY(), getZ(), heading()); }
     // Network metadata can arrive between client ticks. Latch yaw together with the position.
@@ -142,12 +152,22 @@ public final class CabinEntity extends Entity {
     Workshop workshop() { return interior.room(); }
     public boolean travelling() { return flight.transferring(); }
     public boolean running() { return flight.moving(); }
-    @Override public AABB getBoundingBoxForCulling() { return CabinTravel.bounds(pose()).inflate(1); }
+    @Override public AABB getBoundingBoxForCulling() { return flight.bounds(pose()).inflate(1); }
 
-    public boolean prepare(boolean stationary) {
+    public CabinPlan plan() { return layout.plan(); }
+
+    public boolean nearby(Player player, double padding) {
+        return player.distanceToSqr(this) <= (padding == 2 ? plan().reachSquared : plan().size.radiusSquared(padding));
+    }
+
+    public boolean prepare(boolean stationary) { return prepare(stationary, CabinPlan.TRIAL); }
+
+    public boolean prepare(boolean stationary, CabinPlan plan) {
+        if (isAddedToLevel() || activeRoom()) return false;
+        layout.configure(plan);
         fixed = stationary;
         entityData.set(HEADING, getYRot());
-        return level().dimension() != Workshop.KEY && flight.clear(CabinTravel.bounds(pose()));
+        return level().dimension() != Workshop.KEY && flight.clear(flight.bounds(pose()));
     }
 
     void moveCabin(Pose next) {
@@ -193,7 +213,7 @@ public final class CabinEntity extends Entity {
         fixed = data.getBoolean("Fixed");
         entityData.set(HEADING, getYRot());
         interior.load(data);
-        drops.load(data.getCompound("Loose"));
+        drops.load(data.getCompound("Loose"), plan().size);
     }
 
     public boolean contains(Player p) {
@@ -217,7 +237,7 @@ public final class CabinEntity extends Entity {
         if (player.tickCount > 120 || player.tickCount % 5 != 0 || !player.getPersistentData().contains(SESSION)) return;
         var tag = player.getPersistentData().getCompound(SESSION);
         if (tag.hasUUID("ship") && player.serverLevel().getEntity(tag.getUUID("ship")) instanceof CabinEntity c
-                && !c.contains(player) && c.distanceToSqr(player) < 100) c.board(player, decode(tag));
+                && !c.contains(player) && c.nearby(player, 2)) c.board(player, decode(tag));
     }
 
     private void publishCrew(boolean full) {
@@ -300,7 +320,7 @@ public final class CabinEntity extends Entity {
             if (exit && p.level() == level() && ShipAccess.operate(p)) {
                 p.getAbilities().flying = true;
                 p.onUpdateAbilities();
-                var out = pose().world(new Point(0, 4, 0));
+                var out = pose().world(new Point(0, plan().size.height() + 1, 0));
                 p.connection.teleport(out.x(), out.y(), out.z(), p.getYRot(), p.getXRot());
                 p.connection.resetPosition();
             }
@@ -366,17 +386,17 @@ public final class CabinEntity extends Entity {
             var target = placement.cell();
             var state = CabinInteraction.previewState(interior, p, hit, placement.state(), p.getYRot() - heading());
             if (state == null) return null;
-            var shape = CabinLayout.shape(state, interior.column(), target);
+            var shape = CabinLayout.shape(state, interior.grid(), target);
             if (level().isClientSide ? view.occupied(target, shape) : occupied(target, shape)) return null;
             return new Preview(target, shape, true);
         }
-        return Deck.inside(hit.block()) ? new Preview(hit.block(), layout.deck.shape(hit.block()), false) : null;
+        return plan().size.contains(hit.block()) ? new Preview(hit.block(), layout.deck.shape(hit.block()), false) : null;
     }
 
     private boolean valid(Member m) {
         var p = m.player;
         return p.level() == level() && !p.hasDisconnected() && ShipAccess.operate(p)
-                && !p.isPassenger() && p.distanceToSqr(this) <= 100;
+                && !p.isPassenger() && nearby(p, 2);
     }
 
     boolean canUse(ServerPlayer player, CabinMenus.Binding binding) {
@@ -384,7 +404,7 @@ public final class CabinEntity extends Entity {
         if (!contains(player) || travelling() || isRemoved() || room == null || binding.epoch() != epoch()) return false;
         var cell = binding.cell();
         var machine = binding.machine();
-        if (!Deck.inside(cell) || !room.state(cell).is(binding.block()) || room.machine(cell) != machine
+        if (!plan().size.contains(cell) || !room.state(cell).is(binding.block()) || room.machine(cell) != machine
                 || machine != null && machine.isRemoved()) return false;
         var m = crew.get(player.getUUID());
         if (!valid(m)) return false;

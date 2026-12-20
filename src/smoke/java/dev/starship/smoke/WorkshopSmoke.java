@@ -67,7 +67,7 @@ final class WorkshopSmoke {
         click(mc, ship, cell, y, CabinInput.USE, false, false);
     }
 
-    private static void swap(Minecraft mc, int slot, int hotbar) {
+    static void swap(Minecraft mc, int slot, int hotbar) {
         var p = mc.player;
         mc.gameMode.handleInventoryMouseClick(p.containerMenu.containerId, slot, hotbar, ClickType.SWAP, p);
     }

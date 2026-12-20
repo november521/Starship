@@ -17,7 +17,6 @@ import net.minecraft.world.phys.AABB;
 
 /** Normal motion and a single commit edge. A member leaving before commit aborts the whole leg. */
 final class CabinTravel {
-    private static final Box HULL = new Box(-4, -.5, -4.5, 4, 3.5, 4.5);
     private final CabinEntity ship;
     private Pose start;
     private Route route;
@@ -28,8 +27,8 @@ final class CabinTravel {
 
     CabinTravel(CabinEntity ship) { this.ship = ship; }
 
-    static AABB bounds(Pose pose) {
-        return asBounds(HULL.transformed(pose));
+    AABB bounds(Pose pose) {
+        return asBounds(ship.plan().hull.transformed(pose));
     }
 
     private static AABB asBounds(Box b) {
@@ -39,8 +38,8 @@ final class CabinTravel {
     boolean clear(AABB area) {
         if (!ShipSpace.clear(ship, area)) return false;
         var world = ship.level();
-        return world.getEntitiesOfClass(CabinEntity.class, area.inflate(7),
-                other -> other != ship && bounds(other.pose()).intersects(area)).isEmpty()
+        return world.getEntitiesOfClass(CabinEntity.class, area.inflate(38),
+                other -> other != ship && other.flight.bounds(other.pose()).intersects(area)).isEmpty()
                 && world.getEntitiesOfClass(ShipEntity.class, area.inflate(80),
                 other -> asBounds(other.spec().hull().transformed(other.pose())).intersects(area)).isEmpty();
     }
@@ -64,7 +63,7 @@ final class CabinTravel {
         if (!ShipSpace.withinWorld(ship, bounds(target)) || !clear(bounds(start))) return false;
         var drive = new CruiseDrive(1024, 128, 1_000_000, 100, 600);
         var leg = new Voyage(drive, start, target);
-        tickets = ArrivalTickets.reserve((ServerLevel) ship.level(), HULL.transformed(target), 0);
+        tickets = ArrivalTickets.reserve((ServerLevel) ship.level(), ship.plan().hull.transformed(target), 0);
         if (tickets == null) return false;
         roster = new TransferRoster(crew, ship.epoch());
         trip = leg;

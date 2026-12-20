@@ -8,21 +8,24 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** Lifecycle of a single cabin. An active column or a sleeping snapshot owns the machines, never both. */
+/** Lifecycle of a single cabin. An active grid or a sleeping snapshot owns the machines, never both. */
 final class CabinInterior {
     private static final int IDLE_TICKS = 100;
     private final CabinEntity ship;
     final CabinLayout layout = new CabinLayout();
+    CabinSurface surface;
+    private final CabinDelta.Assembly assembly = new CabinDelta.Assembly();
     private Workshop room;
-    private CabinColumn mirror;
+    private CabinGrid mirror;
     private CompoundTag sleeping = new CompoundTag();
     private CompoundTag unreadableLayout;
+    private int storedPlan;
     private boolean legacy, demo, failed, imported, retireOnRestore;
     private int idle, revision;
 
     CabinInterior(CabinEntity ship) { this.ship = ship; }
     Workshop room() { return room; }
-    CabinColumn column() { return room == null ? mirror : room.column; }
+    CabinGrid grid() { return room == null ? mirror : room.grid; }
     int revision() { return revision; }
     boolean ready() { return room != null || (!failed && !legacy && sleeping.isEmpty() && layout.view.isEmpty()); }
 
@@ -34,8 +37,13 @@ final class CabinInterior {
         retireOnRestore = !legacy && data.getBoolean("RetireLegacy");
         sleeping = data.getCompound("Workshop").copy();
         var decor = data.getCompound("Decor");
-        unreadableLayout = layout.load(decor) ? null : decor.copy();
+        storedPlan = data.getInt("SpacePlan");
+        var plan = CabinPlan.byId(storedPlan);
+        layout.clear();
+        layout.configure(plan == null ? CabinPlan.TRIAL : plan);
+        unreadableLayout = plan != null && layout.load(decor) ? null : decor.copy();
         failed = unreadableLayout != null;
+        if (failed) layout.clear();
         if (failed) LogUtils.getLogger().warn("Preserving unrecognized layout on cabin {}", ship.getUUID());
     }
 
@@ -44,8 +52,10 @@ final class CabinInterior {
         if (legacy) data.putBoolean("Equipped", true);
         if (demo) data.putBoolean("Demo", true);
         if (imported || retireOnRestore) data.putBoolean("RetireLegacy", true);
+        int id = failed ? storedPlan : layout.plan().id;
+        if (id != 0) data.putInt("SpacePlan", id);
         data.put("Decor", unreadableLayout == null ? layout.save() : unreadableLayout.copy());
-        var machines = room == null ? sleeping : room.column.snapshot();
+        var machines = room == null ? sleeping : room.grid.snapshot();
         if (!machines.isEmpty()) data.put("Workshop", room == null ? machines.copy() : machines);
     }
 
@@ -55,7 +65,7 @@ final class CabinInterior {
         try {
             room = legacy ? LegacyRig.importRoom(ship, layout) : Workshop.open(ship, sleeping);
             if (room == null) return false;
-            layout.rebuild(room.column);
+            layout.rebuild(room.grid);
         } catch (RuntimeException error) {
             if (room != null) {
                 room.close();
@@ -95,15 +105,15 @@ final class CabinInterior {
 
     void pair(Consumer<CustomPacketPayload> builder) {
         refresh();
-        builder.accept(CabinDelta.capture(ship, room == null ? null : room.column, true, revision));
+        CabinDelta.capture(ship, room == null ? null : room.grid, true, revision, builder);
     }
 
     void publish(boolean reset) {
-        if (!reset && (room == null || room.column.dirty.isEmpty())) return;
+        if (!reset && (room == null || room.grid.dirty.isEmpty())) return;
         refresh();
-        var snapshot = CabinDelta.capture(ship, room == null ? null : room.column, reset, revision);
-        PacketDistributor.sendToPlayersTrackingEntity(ship, snapshot);
-        if (room != null) room.column.dirty.clear();
+        CabinDelta.capture(ship, room == null ? null : room.grid, reset, revision,
+                frame -> PacketDistributor.sendToPlayersTrackingEntity(ship, frame));
+        if (room != null) room.grid.dirty.clear();
     }
 
     void tick(boolean occupied) {
@@ -118,38 +128,48 @@ final class CabinInterior {
     }
 
     void close() {
+        assembly.clear();
         if (mirror != null) {
             mirror.close();
             mirror = null;
         }
         if (room != null) {
             refresh();
-            sleeping = room.column.snapshot();
+            sleeping = room.grid.snapshot();
             room.close();
             room = null;
         }
     }
 
-    void accept(CabinDelta msg) {
-        if (!ship.level().isClientSide) return;
+    boolean accept(CabinDelta msg) {
+        if (!ship.level().isClientSide) return false;
+        var changes = assembly.append(msg);
+        if (changes == null) return false;
         if (msg.reset()) {
             close();
             layout.clear();
-            if (msg.slot() >= 0) mirror = CabinColumn.open(ship, msg.slot(), new CompoundTag());
-        } else if (mirror == null || mirror.address.slot() != msg.slot()) return;
+            layout.configure(msg.plan());
+            surface = new CabinSurface(msg.plan().size);
+            if (msg.slot() >= 0) mirror = CabinGrid.open(ship, msg.slot(), new CompoundTag());
+        } else if (surface == null || layout.plan() != msg.plan() || (mirror == null ? -1 : mirror.address.slot()) != msg.slot()) return false;
         revision = msg.revision();
-        for (var edit : msg.changes()) {
+        for (var edit : changes) {
             if (mirror != null && layout.view.get(edit.cell()) != edit.state())
-                mirror.setBlockState(mirror.pos(edit.cell()), edit.state(), false);
+                mirror.mirror(mirror.pos(edit.cell()), edit.state());
         }
         // Some machines look up neighbours while applying their update tag.
-        for (var edit : msg.changes()) {
+        for (var edit : changes) {
             if (edit.visual() == null) continue;
             var machine = visual(edit.cell());
             if (machine != null) machine.handleUpdateTag(edit.visual(), ship.registryAccess());
         }
         // A block's shape may depend on its own and its neighbours' block entity data.
-        for (var edit : msg.changes()) layout.put(edit.cell(), edit.state(), mirror);
+        for (var edit : changes) {
+            surface.change(edit.cell(), layout.view.get(edit.cell()), edit.state(), mirror);
+            layout.put(edit.cell(), edit.state(), mirror);
+        }
+        surface.settle();
+        return true;
     }
 
     BlockEntity visual(Cell cell) {

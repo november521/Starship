@@ -30,6 +30,8 @@ class DistributionTest {
                     "dev/starship/cabin/CabinEntity.class", "dev/starship/client/CabinRenderer.class",
                     "data/starship/dimension/workshop.json", "dev/starship/cruise/TransferRoster.class",
                     "dev/starship/cabin/CabinColumn.class", "dev/starship/cabin/CabinDelta.class",
+                    "dev/starship/cabin/CabinGrid.class", "dev/starship/cabin/CabinSurface.class",
+                    "dev/starship/client/CabinMeshes.class", "dev/starship/space/cabin/ShapePages.class",
                     "data/starship/tags/block/cabin_excluded.json", "dev/starship/client/mixin/ClientColumns.class",
                     "dev/starship/cabin/mixin/MenuTick.class", "dev/starship/client/mixin/CabinMovement.class",
                     "starship.cabin.mixins.json", "starship.client.mixins.json",
@@ -45,7 +47,7 @@ class DistributionTest {
             }
             jar.stream().map(entry -> entry.getName()).forEach(name -> {
                 assertFalse(name.contains("/smoke/") || name.contains("/ProfileFleet") || name.contains("/MachineBench")
-                        || name.contains("/WorkshopChecks") || name.endsWith("Test.class")
+                        || name.contains("/HangarChecks") || name.contains("/WorkshopChecks") || name.endsWith("Test.class")
                         || name.endsWith(".jar") || name.endsWith(".java")
                         || (name.endsWith(".class") && !name.startsWith("dev/starship/")), name);
             });

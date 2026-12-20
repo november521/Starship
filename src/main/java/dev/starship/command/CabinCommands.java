@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
+import dev.starship.cabin.CabinPlan;
 import dev.starship.platform.ShipAccess;
 import java.util.Comparator;
 import java.util.List;
@@ -17,7 +18,7 @@ final class CabinCommands {
     static LiteralArgumentBuilder<CommandSourceStack> tree() {
         var node = Commands.literal("g0").executes(ctx -> help(ctx.getSource()));
         node.then(Commands.literal("help").executes(ctx -> help(ctx.getSource())));
-        for (String action : List.of("spawn", "fixed", "board", "leave", "line", "orbit", "stop", "course", "rig",
+        for (String action : List.of("spawn", "hangar", "fixed", "board", "leave", "line", "orbit", "stop", "course", "rig",
                 "load", "transfer", "cancel", "status"))
             node.then(Commands.literal(action).executes(ctx -> run(ctx.getSource(), action)));
         return node;
@@ -43,11 +44,12 @@ final class CabinCommands {
         var ship = CabinEntity.current(p);
         var level = p.serverLevel();
         boolean success;
-        if (ship == null && (action.equals("spawn") || action.equals("fixed"))) {
+        if (ship == null && (action.equals("spawn") || action.equals("hangar") || action.equals("fixed"))) {
             ship = Starship.CABIN.get().create(level);
             if (ship == null) return 0;
             ship.moveTo(p.getX(), p.getY() + 6, p.getZ(), Mth.wrapDegrees(p.getYRot()), 0);
-            success = ship.prepare(action.equals("fixed")) && level.addFreshEntity(ship) && ship.board(p);
+            var plan = action.equals("hangar") ? CabinPlan.HANGAR : CabinPlan.TRIAL;
+            success = ship.prepare(action.equals("fixed"), plan) && level.addFreshEntity(ship) && ship.board(p);
             if (!success) ship.discard();
         } else if (ship == null && action.equals("board")) {
             ship = level.getEntitiesOfClass(CabinEntity.class, p.getBoundingBox().inflate(64)).stream()
@@ -69,7 +71,7 @@ final class CabinCommands {
             return 0;
         }
         if (success) {
-            source.sendSuccess(() -> action.equals("spawn") || action.equals("fixed") || action.equals("board")
+            source.sendSuccess(() -> action.equals("spawn") || action.equals("hangar") || action.equals("fixed") || action.equals("board")
                     ? Component.translatable("starship.g0." + action, Component.keybind("key.starship.panel"))
                     : Component.translatable("starship.g0." + action), false);
             return 1;

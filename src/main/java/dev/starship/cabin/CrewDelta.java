@@ -2,6 +2,7 @@ package dev.starship.cabin;
 
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.Walker;
+import dev.starship.space.cabin.SpaceSize;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,7 +65,8 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
             if (session == 0 || ack < 0 || !Float.isFinite(yaw) || !(Math.abs(pitch) <= 90)
                     || delay > 10 || (flags & ~31) != 0
                     || !(Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
-                    && Math.abs(feet.x()) <= 3.5 && feet.y() >= -1e-6 && feet.y() <= 1.51 && Math.abs(feet.z()) <= 4))
+                    && Math.abs(feet.x()) <= SpaceSize.HANGAR.halfWidth() && feet.y() >= -1e-6
+                    && feet.y() <= SpaceSize.HANGAR.height() - 1.49 && Math.abs(feet.z()) <= SpaceSize.HANGAR.halfLength()))
                 throw new DecoderException("Invalid crew pose");
             members.add(new Entry(player, session, ack, (flags & 16) != 0, yaw, pitch, new Walker.State(feet, x, y, z,
                     (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, delay)));

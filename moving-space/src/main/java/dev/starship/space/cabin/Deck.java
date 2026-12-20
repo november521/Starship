@@ -3,60 +3,51 @@ package dev.starship.space.cabin;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
-import java.util.Arrays;
 
 /** Local occupancy only. No block ids, inventories, player data or world coordinates. */
 public final class Deck {
     public static final int WIDTH = 7, HEIGHT = 3, LENGTH = 8;
     private static final double EPS = 1e-8;
     enum Axis { X, Y, Z, OVERLAP }
-    private final CellShape[] shapes = new CellShape[WIDTH * HEIGHT * LENGTH];
+    private final SpaceSize space;
+    private final ShapePages shapes;
 
-    private int extendedSolids;
-    private int extendedOutlines;
+    public Deck() { this(SpaceSize.CABIN); }
 
-    public Deck() { Arrays.fill(shapes, CellShape.EMPTY); }
-
-    public static boolean inside(Cell c) {
-        return c.x() >= -3 && c.x() <= 3 && c.y() >= 0 && c.y() < HEIGHT && c.z() >= -4 && c.z() < 4;
+    public Deck(SpaceSize size) {
+        space = size;
+        shapes = new ShapePages(size);
     }
 
-    public static int index(Cell c) {
-        if (!inside(c)) throw new IllegalArgumentException("Outside the cabin");
-        return (c.y() * LENGTH + c.z() + 4) * WIDTH + c.x() + 3;
-    }
+    public SpaceSize size() { return space; }
+    public int activePages() { return shapes.active(); }
+    public int allocatedPages() { return shapes.allocated(); }
+    public int pageSlots() { return shapes.slots(); }
 
-    public static Cell cell(int i) {
-        if (i < 0 || i >= WIDTH * HEIGHT * LENGTH) throw new IllegalArgumentException("Bad deck index");
-        return new Cell(i % WIDTH - 3, i / (WIDTH * LENGTH), i / WIDTH % LENGTH - 4);
-    }
+    /** The original save format and fixtures always use the small cabin. */
+    public static boolean inside(Cell c) { return SpaceSize.CABIN.contains(c); }
+    public static int index(Cell c) { return SpaceSize.CABIN.index(c); }
+    public static Cell cell(int i) { return SpaceSize.CABIN.cell(i); }
 
     public void set(Cell c, double height) {
         if (!(height >= 0 && height <= 1)) throw new IllegalArgumentException("Bad height");
         set(c, height == 0 ? CellShape.EMPTY : height == 1 ? CellShape.FULL : CellShape.prism(0, height));
     }
 
-    public void set(Cell c, CellShape shape) {
-        int i = index(c);
-        var old = shapes[i];
-        if (old == shape) return;
-        java.util.Objects.requireNonNull(shape);
-        if (CellShape.extendsCell(old.solid())) extendedSolids--;
-        if (CellShape.extendsCell(old.outline())) extendedOutlines--;
-        if (CellShape.extendsCell(shape.solid())) extendedSolids++;
-        if (CellShape.extendsCell(shape.outline())) extendedOutlines++;
-        shapes[i] = shape;
-    }
+    public void set(Cell c, CellShape shape) { shapes.set(c, shape); }
 
-    public CellShape shape(Cell c) { return shapes[index(c)]; }
+    public CellShape shape(Cell c) {
+        if (!space.contains(c)) throw new IllegalArgumentException("Outside the space " + c);
+        return shapes.get(c.x(), c.y(), c.z());
+    }
 
     public boolean fits(Point feet) {
         return fits(feet.x(), feet.y(), feet.z(), Walker.RADIUS, Walker.HEIGHT);
     }
 
     boolean fits(double x, double y, double z, double radius, double size) {
-        return Math.abs(x) <= WIDTH * .5 - radius + EPS && Math.abs(z) <= LENGTH * .5 - radius + EPS
-                && y >= -EPS && y <= HEIGHT - size + EPS
+        return Math.abs(x) <= space.halfWidth() - radius + EPS && Math.abs(z) <= space.halfLength() - radius + EPS
+                && y >= -EPS && y <= space.height() - size + EPS
                 && clip(Axis.OVERLAP, x, y, z, radius, size, 0) == 0;
     }
 
@@ -67,24 +58,27 @@ public final class Deck {
      */
     double clip(Axis axis, double x, double y, double z, double radius, double size, double distance) {
         double d = switch (axis) {
-            case X -> Math.clamp(distance, -WIDTH * .5 + radius - x, WIDTH * .5 - radius - x);
-            case Y -> Math.clamp(distance, -y, HEIGHT - size - y);
-            case Z -> Math.clamp(distance, -LENGTH * .5 + radius - z, LENGTH * .5 - radius - z);
+            case X -> Math.clamp(distance, -space.halfWidth() + radius - x, space.halfWidth() - radius - x);
+            case Y -> Math.clamp(distance, -y, space.height() - size - y);
+            case Z -> Math.clamp(distance, -space.halfLength() + radius - z, space.halfLength() - radius - z);
             case OVERLAP -> 0;
         };
         if (axis != Axis.OVERLAP && Math.abs(d) < EPS) return 0;
         double dx = axis == Axis.X ? d : 0, dy = axis == Axis.Y ? d : 0, dz = axis == Axis.Z ? d : 0;
         double x0 = x - radius + .5, x1 = x + radius + .5;
         double y1 = y + size, z0 = z - radius, z1 = z + radius;
-        int halo = extendedSolids == 0 ? 0 : 1;
-        int left = Math.max(-3, -halo + floor(x0 + Math.min(0, dx) + EPS));
-        int right = Math.min(3, halo + floor(x1 + Math.max(0, dx) - EPS));
-        int low = Math.max(0, -halo + floor(y + Math.min(0, dy) + EPS));
-        int high = Math.min(HEIGHT - 1, halo + floor(y1 + Math.max(0, dy) - EPS));
-        int back = Math.max(-4, -halo + floor(z0 + Math.min(0, dz) + EPS));
-        int front = Math.min(3, halo + floor(z1 + Math.max(0, dz) - EPS));
+        int left = floor(x0 + Math.min(0, dx) + EPS), right = floor(x1 + Math.max(0, dx) - EPS);
+        int low = floor(y + Math.min(0, dy) + EPS), high = floor(y1 + Math.max(0, dy) - EPS);
+        int back = floor(z0 + Math.min(0, dz) + EPS), front = floor(z1 + Math.max(0, dz) - EPS);
+        int halo = shapes.nearby(false, left, low, back, right, high, front) ? 1 : 0;
+        left = Math.max(space.minX(), left - halo);
+        right = Math.min(space.maxX(), right + halo);
+        low = Math.max(0, low - halo);
+        high = Math.min(space.height() - 1, high + halo);
+        back = Math.max(space.minZ(), back - halo);
+        front = Math.min(space.maxZ(), front + halo);
         for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
-            var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
+            var solid = shapes.get(i, j, k).solid();
             for (int n = 0; n < solid.size(); n++) {
                 var b = solid.get(n);
                 if (axis != Axis.X && (x1 <= i + b.minX() + EPS || x0 >= i + b.maxX() - EPS)) continue;
@@ -130,10 +124,10 @@ public final class Deck {
         Cell prev = null;
         for (int n = 0; n < 32 && t <= reach; n++) {
             Cell c = new Cell(i, j, k);
-            if (!inside(c)) return prev == null ? null : new Hit(c, prev,
+            if (!space.contains(c)) return prev == null ? null : new Hit(c, prev,
                     new Point(eye.x() + dx * t, y + dy * t, z + dz * t));
             double next = Math.min(tx, Math.min(ty, tz));
-            if (next > t + EPS && (extendedOutlines > 0 || !shape(c).outline().isEmpty())) {
+            if (next > t + EPS) {
                 Hit hit = nearest(c, eye, dx, dy, dz, Math.min(next, reach));
                 if (hit != null) return hit;
             }
@@ -149,13 +143,13 @@ public final class Deck {
     /** Only shapes crossing a cell boundary can occlude a face from a neighbouring voxel. */
     private Hit nearest(Cell c, Point eye, double dx, double dy, double dz, double limit) {
         Hit best = intersect(c, eye, dx, dy, dz, limit);
-        if (extendedOutlines == 0) return best;
+        if (!shapes.nearby(true, c.x(), c.y(), c.z(), c.x(), c.y(), c.z())) return best;
         double distance = best == null ? limit + EPS : along(best, eye, dx, dy, dz);
         for (int j = c.y() - 1; j <= c.y() + 1; j++)
             for (int k = c.z() - 1; k <= c.z() + 1; k++)
                 for (int i = c.x() - 1; i <= c.x() + 1; i++) {
                     var owner = new Cell(i, j, k);
-                    if (!inside(owner) || owner.equals(c) || !CellShape.extendsCell(shape(owner).outline())) continue;
+                    if (!space.contains(owner) || owner.equals(c) || !CellShape.extendsCell(shape(owner).outline())) continue;
                     var hit = intersect(owner, eye, dx, dy, dz, limit);
                     if (hit == null) continue;
                     double at = along(hit, eye, dx, dy, dz);
@@ -209,18 +203,21 @@ public final class Deck {
         double a = Math.toRadians(yaw), b = Math.toRadians(pitch);
         double dx = Math.sin(a) * Math.cos(b), dy = Math.sin(b), dz = -Math.cos(a) * Math.cos(b);
         double x = eye.x() + .5, y = eye.y(), z = eye.z(), margin = .14;
-        double d = Math.min(distance, -Math.max(entry(x, -dx, -3 + margin, 4 - margin),
-                Math.max(entry(y, -dy, margin, HEIGHT - margin), entry(z, -dz, -4 + margin, 4 - margin))));
+        double d = Math.min(distance, -Math.max(entry(x, -dx, space.minX() + margin, space.maxX() + 1 - margin),
+                Math.max(entry(y, -dy, margin, space.height() - margin), entry(z, -dz, space.minZ() + margin, space.maxZ() + 1 - margin))));
         if (d <= 0) return 0;
-        int halo = extendedSolids == 0 ? 0 : 1;
-        int left = Math.max(-3, -halo + floor(x + Math.min(0, dx * d) - margin));
-        int right = Math.min(3, halo + floor(x + Math.max(0, dx * d) + margin));
-        int low = Math.max(0, -halo + floor(y + Math.min(0, dy * d) - margin));
-        int high = Math.min(HEIGHT - 1, halo + floor(y + Math.max(0, dy * d) + margin));
-        int back = Math.max(-4, -halo + floor(z + Math.min(0, dz * d) - margin));
-        int front = Math.min(3, halo + floor(z + Math.max(0, dz * d) + margin));
+        int left = floor(x + Math.min(0, dx * d) - margin), right = floor(x + Math.max(0, dx * d) + margin);
+        int low = floor(y + Math.min(0, dy * d) - margin), high = floor(y + Math.max(0, dy * d) + margin);
+        int back = floor(z + Math.min(0, dz * d) - margin), front = floor(z + Math.max(0, dz * d) + margin);
+        int halo = shapes.nearby(false, left, low, back, right, high, front) ? 1 : 0;
+        left = Math.max(space.minX(), left - halo);
+        right = Math.min(space.maxX(), right + halo);
+        low = Math.max(0, low - halo);
+        high = Math.min(space.height() - 1, high + halo);
+        back = Math.max(space.minZ(), back - halo);
+        front = Math.min(space.maxZ(), front + halo);
         for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
-            var solid = shapes[(j * LENGTH + k + 4) * WIDTH + i + 3].solid();
+            var solid = shapes.get(i, j, k).solid();
             for (int n = 0; n < solid.size(); n++) {
                 var box = solid.get(n);
                 double x0 = i + box.minX() - margin, x1 = i + box.maxX() + margin;

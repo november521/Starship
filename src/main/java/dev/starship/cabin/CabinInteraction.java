@@ -26,22 +26,22 @@ final class CabinInteraction {
         return Direction.fromDelta(to.x() - from.x(), to.y() - from.y(), to.z() - from.z());
     }
 
-    private static BlockHitResult inRoom(CabinColumn column, Deck.Hit hit) {
-        return new BlockHitResult(column.absolute(hit.contact()), face(hit), column.pos(hit.block()), false);
+    private static BlockHitResult inRoom(CabinGrid grid, Deck.Hit hit) {
+        return new BlockHitResult(grid.absolute(hit.contact()), face(hit), grid.pos(hit.block()), false);
     }
 
-    /** Use vanilla's corner rule once a column exists. The first stair has no neighbours. */
+    /** Use vanilla's corner rule once a grid exists. The first stair has no neighbours. */
     static BlockState previewState(CabinInterior interior, Player player, Deck.Hit hit, BlockState material, float yaw) {
         if (!(material.getBlock() instanceof StairBlock stairs)) return material;
-        var column = interior.column();
-        if (column == null) {
+        var grid = interior.grid();
+        if (grid == null) {
             var side = face(hit);
             boolean top = side == Direction.DOWN || side != Direction.UP && hit.contact().y() - hit.adjacent().y() > .5;
             return material.setValue(StairBlock.FACING, Direction.fromYRot(yaw))
                     .setValue(StairBlock.HALF, top ? Half.TOP : Half.BOTTOM);
         }
         var hand = player.getMainHandItem().isEmpty() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        var context = new BlockPlaceContext(player, hand, player.getItemInHand(hand), inRoom(column, hit)) {
+        var context = new BlockPlaceContext(player, hand, player.getItemInHand(hand), inRoom(grid, hit)) {
             @Override public Direction getHorizontalDirection() { return Direction.fromYRot(yaw); }
         };
         return stairs.getStateForPlacement(context);
@@ -52,19 +52,19 @@ final class CabinInteraction {
         if (hit.adjacent() == null || face(hit) == null || !interior.connect()) return;
         var room = interior.room();
         // Vanilla's sleep path would set a spawn point outside playable terrain.
-        if (Deck.inside(cell) && room.state(cell).getBlock() instanceof BedBlock
+        if (room.grid.size.contains(cell) && room.state(cell).getBlock() instanceof BedBlock
                 && (!secondary || player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty())) {
             unsupported(player);
             return;
         }
-        var result = inRoom(room.column, hit);
+        var result = inRoom(room.grid, hit);
         float worldYaw = player.getYRot(), worldPitch = player.getXRot();
         boolean crouched = player.isShiftKeyDown();
         try {
             player.setYRot(yaw);
             player.setXRot(pitch);
             player.setShiftKeyDown(secondary);
-            CabinMenus.interact(room.column.cabin, player, cell, () -> {
+            CabinMenus.interact(room.grid.cabin, player, cell, () -> {
                 // One validated ray. Vanilla handles block-first interaction, tools, replacement,
                 // multi-block placement, cancellation hooks, sneak bypass and item components.
                 for (var hand : InteractionHand.values()) {
@@ -92,7 +92,7 @@ final class CabinInteraction {
 
     static void destroy(CabinInterior interior, ServerPlayer player, Cell cell) {
         var room = interior.room();
-        if (room == null || !Deck.inside(cell) || room.state(cell).isAir()) return;
+        if (room == null || !room.grid.size.contains(cell) || room.state(cell).isAir()) return;
         if (room.machine(cell) instanceof Container container && !container.isEmpty()
                 || holdsItems(room, cell, null)) {
             player.displayClientMessage(Component.translatable("starship.g0.empty_first"), true);

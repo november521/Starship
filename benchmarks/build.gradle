@@ -1,0 +1,63 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories { mavenCentral() }
+def engine = providers.gradleProperty("engine").getOrElse("starship")
+if (!(engine in ['starship', 'sable', 'terrain'])) throw new GradleException('Unknown engine')
+def label = providers.gradleProperty("sample").getOrElse(engine)
+if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sample name")
+def base = layout.buildDirectory.dir("measure-" + label)
+def sourceJar = providers.gradleProperty("subject")
+def fast = providers.gradleProperty("quick").isPresent()
+neoForge {
+    version = '21.1.248'
+    runs {
+        client {
+            client()
+            gameDirectory = base
+            programArguments.addAll('--width', '1280', '--height', '720')
+            systemProperty 'spacebenchmark.engine', engine
+            systemProperty 'spacebenchmark.quick', fast.toString()
+        }
+    }
+    mods { spacebenchmark { sourceSet sourceSets.main } }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 21 }
+tasks.named('runClient') {
+    doFirst {
+        def dir = base.get().asFile
+        def mods = new File(dir, 'mods')
+        mods.mkdirs()
+        if (engine != 'terrain') {
+            def jar = file(sourceJar.get())
+            if (!jar.isFile() || !jar.name.endsWith('.jar')) throw new GradleException("Missing local subject jar")
+            Files.copy(jar.toPath(), new File(mods, engine + '.jar').toPath(), StandardCopyOption.REPLACE_EXISTING)
+            def sha = MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+            new File(dir, 'subject.txt').text = engine + ' ' + sha + '\n'
+        }
+        if (mods.listFiles().collect { it.name } != (engine == 'terrain' ? [] : [engine + '.jar']))
+            throw new GradleException("Use a fresh sample directory without extra mods")
+        new File(dir, 'options.txt').text = '''onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+maxFps:260
+enableVsync:false
+tutorialStep:none
+soundCategory_master:0.0
+'''
+        new File(dir, 'result.txt').text = 'RUNNING'
+        new File(dir, 'measurements.txt').text = ''
+    }
+    doLast {
+        if (!new File(base.get().asFile, 'result.txt').text.startsWith('PASS '))
+            throw new GradleException('Benchmark did not finish. Inspect the sample log.')
+    }
+}

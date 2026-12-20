@@ -64,7 +64,7 @@ public final class WorkshopChecks {
                 check(!ship.control(pilot, "course"), "overwrote existing block");
                 for (var c : Workshop.COURSE) check(c.equals(last) ? room.state(c).is(Blocks.STONE) : room.state(c).isAir(),
                         "partial course placement " + c);
-                var snapshot = room.column.snapshot();
+                var snapshot = room.grid.snapshot();
                 snapshot.putUUID("Owner", UUID.randomUUID());
                 check(Workshop.open(ship, snapshot) == null, "foreign owner");
                 var tag = ship.saveWithoutId(new CompoundTag());

@@ -19,12 +19,14 @@ public final class Boarding {
         for (int pass = 0; pass < 2; pass++) {
             boolean crouched = pass != 0;
             for (int z : ROWS) for (int x : COLUMNS) {
+                if (!deck.size().contains(x, 0, z)) continue;
                 var at = new Point(x, 0, z + .5);
                 Walker body = candidate(deck, at, crouched, occupied);
                 if (body != null) return body;
             }
             for (int z : ROWS) for (int x : COLUMNS) {
-                for (int y = 0; y < Deck.HEIGHT - 1; y++) {
+                if (!deck.size().contains(x, 0, z)) continue;
+                for (int y = 0; y < deck.size().height() - 1; y++) {
                     for (var part : deck.shape(new Cell(x, y, z)).solid()) {
                         var at = new Point(x, y + part.maxY(), z + .5);
                         Walker body = candidate(deck, at, crouched, occupied);
@@ -32,6 +34,19 @@ public final class Boarding {
                     }
                 }
             }
+        }
+        // The original central landing area may be full while a distant section is clear.
+        var size = deck.size();
+        for (int z = size.minZ(); z <= size.maxZ(); z++) for (int x = size.minX(); x <= size.maxX(); x++) {
+            if (SpaceSize.CABIN.contains(x, 0, z)) continue;
+            var at = new Point(x, 0, z + .5);
+            var body = candidate(deck, at, false, occupied);
+            if (body != null) return body;
+            for (int y = 0; y < size.height() - 1; y++)
+                for (var part : deck.shape(new Cell(x, y, z)).solid()) {
+                    body = candidate(deck, new Point(x, y + part.maxY(), z + .5), false, occupied);
+                    if (body != null && body.supported()) return body;
+                }
         }
         return null;
     }
