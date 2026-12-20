@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
 import dev.starship.space.cabin.CellShape;
+import java.util.EnumMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -22,8 +23,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** The shell is shared across ships. The editable grid and its machines belong to a single space. */
 final class CabinRenderer extends EntityRenderer<CabinEntity> {
-    private final CabinShell cabinShell = new CabinShell(CabinPlan.TRIAL);
-    private final CabinShell hangarShell = new CabinShell(CabinPlan.HANGAR);
+    private final EnumMap<CabinPlan, CabinShell> shells = new EnumMap<>(CabinPlan.class);
     private final BlockRenderDispatcher blocks;
 
     CabinRenderer(EntityRendererProvider.Context ctx) {
@@ -38,7 +38,7 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
         stack.pushPose();
         stack.mulPose(Axis.YP.rotationDegrees(-Mth.rotLerp(partial, cabin.yRotO, cabin.heading())));
         int inside = LightTexture.pack(13, LightTexture.sky(light));
-        var shell = cabin.plan() == CabinPlan.HANGAR ? hangarShell : cabinShell;
+        var shell = shells.computeIfAbsent(cabin.plan(), CabinShell::new);
         shell.opaque(stack, buffers, inside);
         CabinMeshes.render(cabin, blocks, stack, (cell, state) -> {
             stack.pushPose();

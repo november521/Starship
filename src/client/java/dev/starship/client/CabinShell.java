@@ -18,11 +18,14 @@ final class CabinShell {
     static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
     private static final int PEARL = 0xffe5eff6, TRIM = 0xff253748, LIGHT = 0xff94f5ff, GLASS = 0x245dcde6;
     private record Panel(ModelPart.Cube cube, int color) {}
+    private final CabinPlan plan;
     private final List<Panel> shell = new ArrayList<>(), windows = new ArrayList<>();
 
     CabinShell(CabinPlan plan) {
-        if (plan == CabinPlan.HANGAR) hangar();
+        this.plan = plan;
+        if (plan == CabinPlan.HANGAR || plan == CabinPlan.OPEN_HANGAR) hangar();
         else cabin();
+        if (plan.opening != null) controls();
     }
 
     private void hangar() {
@@ -53,6 +56,10 @@ final class CabinShell {
                 for (int z = -32; z < 32; z += 8)
                     box(LIGHT, at - .13, 7.965, z + .35, at + .13, 7.975, z + 7.65);
             }
+            if (sign < 0 && plan.opening != null) {
+                hatch();
+                continue;
+            }
             double end = sign * 32.26;
             box(TRIM, -15.94, -.04, end - .21, 15.94, 8.32, end + .21);
             box(PEARL, -15.5, 0, end - .23, 15.5, 7.85, end + .23);
@@ -82,19 +89,53 @@ final class CabinShell {
             box(GLASS, x - .02, .64, -4, x + .02, 2.56, 4);
             for (int rib : new int[]{-4, 0, 4})
                 box(TRIM, x - .18, .64, rib - .09, x + .18, 2.56, rib + .09);
-            box(TRIM, -3.5, 0, z - .22, 3.5, 3, z + .22);
-            box(PEARL, -3.45, .07, z - .23, 3.45, 2.92, z + .23);
-            box(TRIM, -1.14, 0, z - .24, 1.14, 2.63, z + .24);
-            for (int side : new int[]{-1, 1}) {
-                double door = side * .54;
-                box(PEARL, door - .52, .03, z - .25, door + .52, 2.55, z + .25);
-                box(LIGHT, door - .39, 2.25, z - .26, door + .39, 2.30, z + .26);
+            if (sign < 0 && plan.opening != null) hatch();
+            else {
+                box(TRIM, -3.5, 0, z - .22, 3.5, 3, z + .22);
+                box(PEARL, -3.45, .07, z - .23, 3.45, 2.92, z + .23);
+                box(TRIM, -1.14, 0, z - .24, 1.14, 2.63, z + .24);
+                for (int side : new int[]{-1, 1}) {
+                    double door = side * .54;
+                    box(PEARL, door - .52, .03, z - .25, door + .52, 2.55, z + .25);
+                    box(LIGHT, door - .39, 2.25, z - .26, door + .39, 2.30, z + .26);
+                }
             }
             double rail = sign * 2.65;
             box(TRIM, rail - .18, 2.96, -4, rail + .18, 3, 4);
             box(LIGHT, rail - .11, 2.95, -3.8, rail + .11, 2.96, 3.8);
             box(LIGHT, rail - .03, .001, -3.9, rail + .03, .004, 3.9);
         }
+    }
+
+    private void controls() {
+        double z = plan.size.halfLength();
+        box(TRIM, -.5, 1, z - .07, .5, 2, z - .04);
+        box(LIGHT, -.43, 1.08, z - .075, .43, 1.92, z - .07);
+        box(TRIM, -.4, 1.11, z - .08, .4, 1.89, z - .075);
+        for (int i = 0; i < 4; i++) {
+            double x = .06 * i;
+            box(LIGHT, -x - .06, 1.58 - x, z - .085, -x + .01, 1.69 - x, z - .08);
+            box(LIGHT, x - .01, 1.58 - x, z - .085, x + .06, 1.69 - x, z - .08);
+        }
+        box(LIGHT, -.06, 1.26, z - .085, .06, 1.59, z - .08);
+    }
+
+    private void hatch() {
+        var door = plan.opening;
+        double edge = door.edge(), width = door.halfWidth(), top = door.height();
+        double side = plan.size.halfWidth(), ceiling = plan.size.height();
+        box(PEARL, -side, 0, edge + .02, -width, ceiling, edge + .48);
+        box(PEARL, width, 0, edge + .02, side, ceiling, edge + .48);
+        if (top < ceiling) box(PEARL, -width, top, edge + .02, width, ceiling, edge + .48);
+        box(TRIM, -width, -.5, edge, width, 0, edge + .5);
+        box(LIGHT, -width + .14, -.11, edge - .001, width - .14, .006, edge + .055);
+        for (int sign : new int[]{-1, 1}) {
+            double x = sign * (width + .13);
+            box(TRIM, x - .13, .01, edge + .01, x + .13, top, edge + .49);
+            box(LIGHT, x - .035, .14, edge, x + .035, top - .14, edge + .5);
+        }
+        box(TRIM, -width - .26, top, edge + .01, width + .26, top + .21, edge + .49);
+        box(LIGHT, -width + .1, top + .07, edge, width - .1, top + .12, edge + .5);
     }
 
     private void box(int color, double x, double y, double z, double a, double b, double c) {

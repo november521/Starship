@@ -20,6 +20,7 @@ public final class CabinColumns {
     }
 
     private final ConcurrentMap<Long, CabinColumn> active = new ConcurrentHashMap<>();
+    final DockIndex docks = new DockIndex();
     private volatile EmptyLevelChunk missing;
 
     public static CabinColumns of(Level level) { return ((Host) level).starship$columns(); }

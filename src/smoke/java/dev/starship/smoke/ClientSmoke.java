@@ -259,6 +259,8 @@ public final class ClientSmoke {
         if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
         String scenario = System.getProperty("starship.g0", "");
+        boolean dock = scenario.startsWith("dock");
+        boolean dockReload = scenario.equals("dock-rejoin");
         boolean hangar = scenario.equals("hangar") || scenario.equals("hangar-reload");
         boolean hangarReload = scenario.equals("hangar-reload");
         boolean freedom = scenario.startsWith("freedom") || scenario.startsWith("unlisted");
@@ -274,8 +276,8 @@ public final class ClientSmoke {
         }
         check(++elapsed < (cabinTest ? 48000 : 3400), "timed out " + mc.screen);
         if (testWorld == null && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
-            if (hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
-                testWorld = hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
+            if (dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
+                testWorld = dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
                         : machineReload ? MachineSmoke.reopen(mc) : CabinSmoke.reopen(mc);
                 return;
             }
@@ -283,7 +285,7 @@ public final class ClientSmoke {
             return;
         }
         var p = mc.player;
-        if ((hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
+        if ((dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
             check(elapsed < 1500, "test reload timed out on " + mc.screen);
             if (elapsed % 100 == 0) System.out.println("G0 reload screen " + mc.screen);
             // Only the fresh, named fixture in build/smoke. Exercise vanilla's non-destructive backup path.
@@ -307,6 +309,10 @@ public final class ClientSmoke {
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
         if (cabinTest) {
+            if (dock) {
+                DockSmoke.step(mc, ++tick, scenario);
+                return;
+            }
             if (hangar) {
                 HangarSmoke.step(mc, ++tick, hangarReload);
                 return;

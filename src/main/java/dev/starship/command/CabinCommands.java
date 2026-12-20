@@ -5,6 +5,8 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
+import dev.starship.core.geometry.Point;
+import dev.starship.core.geometry.Pose;
 import dev.starship.platform.ShipAccess;
 import java.util.Comparator;
 import java.util.List;
@@ -18,7 +20,7 @@ final class CabinCommands {
     static LiteralArgumentBuilder<CommandSourceStack> tree() {
         var node = Commands.literal("g0").executes(ctx -> help(ctx.getSource()));
         node.then(Commands.literal("help").executes(ctx -> help(ctx.getSource())));
-        for (String action : List.of("spawn", "hangar", "fixed", "board", "leave", "line", "orbit", "stop", "course", "rig",
+        for (String action : List.of("spawn", "hangar", "dock", "dock_hangar", "fixed", "board", "leave", "line", "orbit", "stop", "course", "rig",
                 "load", "transfer", "cancel", "status"))
             node.then(Commands.literal(action).executes(ctx -> run(ctx.getSource(), action)));
         return node;
@@ -44,7 +46,17 @@ final class CabinCommands {
         var ship = CabinEntity.current(p);
         var level = p.serverLevel();
         boolean success;
-        if (ship == null && (action.equals("spawn") || action.equals("hangar") || action.equals("fixed"))) {
+        if (ship == null && (action.equals("dock") || action.equals("dock_hangar"))) {
+            var plan = action.equals("dock_hangar") ? CabinPlan.OPEN_HANGAR : CabinPlan.DOCK;
+            ship = Starship.CABIN.get().create(level);
+            if (ship == null) return 0;
+            float yaw = Mth.wrapDegrees(p.getYRot());
+            var center = new Pose(p.getX(), p.getY(), p.getZ(), yaw)
+                    .world(new Point(0, .5, plan.size.halfLength() + 4));
+            ship.moveTo(center.x(), center.y(), center.z(), yaw, 0);
+            success = p.onGround() && !p.getAbilities().flying && ship.prepareDock(p, plan) && level.addFreshEntity(ship);
+            if (!success) ship.discard();
+        } else if (ship == null && (action.equals("spawn") || action.equals("hangar") || action.equals("fixed"))) {
             ship = Starship.CABIN.get().create(level);
             if (ship == null) return 0;
             ship.moveTo(p.getX(), p.getY() + 6, p.getZ(), Mth.wrapDegrees(p.getYRot()), 0);

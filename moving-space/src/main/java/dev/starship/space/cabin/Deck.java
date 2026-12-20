@@ -11,13 +11,19 @@ public final class Deck {
     enum Axis { X, Y, Z, OVERLAP }
     private final SpaceSize space;
     private final ShapePages shapes;
+    private final Gangway opening;
 
     public Deck() { this(SpaceSize.CABIN); }
 
-    public Deck(SpaceSize size) {
+    public Deck(SpaceSize size) { this(size, null); }
+
+    public Deck(SpaceSize size, Gangway opening) {
+        this.opening = opening;
         space = size;
         shapes = new ShapePages(size);
     }
+
+    public Gangway opening() { return opening; }
 
     public SpaceSize size() { return space; }
     public int activePages() { return shapes.active(); }
@@ -46,7 +52,9 @@ public final class Deck {
     }
 
     boolean fits(double x, double y, double z, double radius, double size) {
-        return Math.abs(x) <= space.halfWidth() - radius + EPS && Math.abs(z) <= space.halfLength() - radius + EPS
+        boolean passage = opening != null && radius == Walker.RADIUS && opening.inside(x, y + size, radius);
+        return Math.abs(x) <= space.halfWidth() - radius + EPS && z <= space.halfLength() - radius + EPS
+                && z >= space.minZ() + radius - (passage ? Gangway.EXTRA : 0) - EPS
                 && y >= -EPS && y <= space.height() - size + EPS
                 && clip(Axis.OVERLAP, x, y, z, radius, size, 0) == 0;
     }
@@ -57,10 +65,16 @@ public final class Deck {
      * OVERLAP is the stationary query for headroom, boarding and collision checks.
      */
     double clip(Axis axis, double x, double y, double z, double radius, double size, double distance) {
+        boolean throat = opening != null && radius == Walker.RADIUS && z - radius < space.minZ() - EPS;
+        double width = throat ? opening.halfWidth() : space.halfWidth();
+        double ceiling = throat ? opening.height() : space.height();
+        double rear = space.minZ() + radius;
+        if (opening != null && radius == Walker.RADIUS && opening.inside(x, y + size, radius))
+            rear -= Gangway.EXTRA;
         double d = switch (axis) {
-            case X -> Math.clamp(distance, -space.halfWidth() + radius - x, space.halfWidth() - radius - x);
-            case Y -> Math.clamp(distance, -y, space.height() - size - y);
-            case Z -> Math.clamp(distance, -space.halfLength() + radius - z, space.halfLength() - radius - z);
+            case X -> Math.clamp(distance, -width + radius - x, width - radius - x);
+            case Y -> Math.clamp(distance, -y, ceiling - size - y);
+            case Z -> Math.clamp(distance, rear - z, space.halfLength() - radius - z);
             case OVERLAP -> 0;
         };
         if (axis != Axis.OVERLAP && Math.abs(d) < EPS) return 0;
@@ -124,14 +138,19 @@ public final class Deck {
         Cell prev = null;
         for (int n = 0; n < 32 && t <= reach; n++) {
             Cell c = new Cell(i, j, k);
-            if (!space.contains(c)) return prev == null ? null : new Hit(c, prev,
-                    new Point(eye.x() + dx * t, y + dy * t, z + dz * t));
+            if (!space.contains(c)) {
+                boolean aperture = opening != null && k == space.minZ() - 1 && j >= 0 && j < opening.height()
+                        && Math.abs(i) < opening.halfWidth();
+                if (!aperture) return prev == null ? null : new Hit(c, prev,
+                        new Point(eye.x() + dx * t, y + dy * t, z + dz * t));
+                if (dz <= 0) return null;
+            }
             double next = Math.min(tx, Math.min(ty, tz));
-            if (next > t + EPS) {
+            if (next > t + EPS && space.contains(c)) {
                 Hit hit = nearest(c, eye, dx, dy, dz, Math.min(next, reach));
                 if (hit != null) return hit;
             }
-            prev = c;
+            prev = space.contains(c) ? c : null;
             t = next;
             if (tx == next) { i += sx; tx += 1 / Math.abs(dx); }
             else if (ty == next) { j += sy; ty += 1 / Math.abs(dy); }
@@ -205,6 +224,13 @@ public final class Deck {
         double x = eye.x() + .5, y = eye.y(), z = eye.z(), margin = .14;
         double d = Math.min(distance, -Math.max(entry(x, -dx, space.minX() + margin, space.maxX() + 1 - margin),
                 Math.max(entry(y, -dy, margin, space.height() - margin), entry(z, -dz, space.minZ() + margin, space.maxZ() + 1 - margin))));
+        if (opening != null && dz < 0) {
+            double rear = Math.max(0, (space.minZ() + margin - z) / dz);
+            double outer = Math.max(0, (opening.edge() - margin - z) / dz);
+            if (rear <= distance && opening.inside(eye.x() + dx * rear, y + dy * rear + margin, margin)
+                    && opening.inside(eye.x() + dx * outer, y + dy * outer + margin, margin)
+                    && Math.min(y + dy * rear, y + dy * outer) >= margin) d = distance;
+        }
         if (d <= 0) return 0;
         int left = floor(x + Math.min(0, dx * d) - margin), right = floor(x + Math.max(0, dx * d) + margin);
         int low = floor(y + Math.min(0, dy * d) - margin), high = floor(y + Math.max(0, dy * d) + margin);

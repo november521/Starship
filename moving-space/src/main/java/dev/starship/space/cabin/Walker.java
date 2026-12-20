@@ -76,6 +76,7 @@ public final class Walker {
 
     public void step(Deck deck, int keys, double yaw) {
         if (!Double.isFinite(yaw)) throw new IllegalArgumentException("Bad yaw");
+        if (!item && deck.opening() != null && deck.opening().outside(feet())) return;
         if (item) keys = 0;
         supported = grounded(deck);
         boolean wasCrouching = crouching;
@@ -137,6 +138,10 @@ public final class Walker {
     }
 
     private void trimLedge(Deck deck) {
+        if (deck.opening() != null && vz < 0) {
+            double edge = deck.opening().edge();
+            if (z + vz < edge) vz = Math.min(0, edge - z);
+        }
         if (y < MAX_STEP) return;
         while (vx != 0 && beyond(deck, vx, 0)) vx = shrink(vx);
         while (vz != 0 && beyond(deck, 0, vz)) vz = shrink(vz);

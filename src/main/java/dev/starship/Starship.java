@@ -4,6 +4,7 @@ import dev.starship.command.ShipCommands;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinColumns;
 import dev.starship.cabin.CabinInput;
+import dev.starship.cabin.DockIndex;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -64,7 +65,10 @@ public final class Starship {
     }
 
     private static void onLoginTick(PlayerTickEvent.Post event) {
-        if (event.getEntity() instanceof ServerPlayer p) CabinEntity.recover(p);
+        if (event.getEntity() instanceof ServerPlayer p) {
+            CabinEntity.recover(p);
+            DockIndex.sample(p);
+        }
     }
 
     private static void onLeave(EntityLeaveLevelEvent event) {

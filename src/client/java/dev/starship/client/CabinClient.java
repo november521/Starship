@@ -116,6 +116,7 @@ public final class CabinClient {
         // Finish the tick in the same reference frame for *all* visible crew, including onlookers.
         for (var ship : TRACKED) {
             if (ship.level() != mc.level || ship.isRemoved()) continue;
+            ship.finishDeparture(mc.player);
             for (var other : mc.level.players()) {
                 if (other == mc.player || other.isPassenger() || !ship.contains(other)) continue;
                 project(ship, other);

@@ -99,7 +99,8 @@ final class CabinTravel {
     boolean tick(Set<UUID> crew) {
         if (route != null) {
             Pose next = route.at(start, ++elapsed);
-            var swept = bounds(ship.pose()).minmax(bounds(next)).inflate(.005);
+            var swept = bounds(ship.pose()).minmax(bounds(next)).inflate(.005, 0, .005);
+            // At a landing site the underside can touch the ground, never penetrate it.
             if (!clear(swept)) {
                 route = null;
                 ship.notice("blocked");

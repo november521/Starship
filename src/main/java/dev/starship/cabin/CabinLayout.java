@@ -41,7 +41,7 @@ final class CabinLayout {
         if (next == plan) return;
         if (!cells.isEmpty()) throw new IllegalStateException("Cannot resize an occupied grid");
         plan = next;
-        deck = new Deck(plan.size);
+        deck = new Deck(plan.size, plan.opening);
     }
     private final Map<Cell, BlockState> cells = new HashMap<>();
     final Map<Cell, BlockState> view = Collections.unmodifiableMap(cells);

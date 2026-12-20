@@ -66,7 +66,7 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
                     || delay > 10 || (flags & ~31) != 0
                     || !(Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
                     && Math.abs(feet.x()) <= SpaceSize.HANGAR.halfWidth() && feet.y() >= -1e-6
-                    && feet.y() <= SpaceSize.HANGAR.height() - 1.49 && Math.abs(feet.z()) <= SpaceSize.HANGAR.halfLength()))
+                    && feet.y() <= SpaceSize.HANGAR.height() - 1.49 && feet.z() >= SpaceSize.HANGAR.minZ() - dev.starship.space.cabin.Gangway.EXTRA && feet.z() <= SpaceSize.HANGAR.halfLength()))
                 throw new DecoderException("Invalid crew pose");
             members.add(new Entry(player, session, ack, (flags & 16) != 0, yaw, pitch, new Walker.State(feet, x, y, z,
                     (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, delay)));

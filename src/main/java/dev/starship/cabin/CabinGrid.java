@@ -93,7 +93,8 @@ final class CabinGrid implements AutoCloseable {
                 support(x1, y, z);
             }
             for (int x = x0 + 1; x < x1; x++) {
-                support(x, y, z0);
+                var entry = cabin.plan().opening;
+                if (entry == null || Math.abs(x) >= entry.halfWidth() || y >= entry.height()) support(x, y, z0);
                 support(x, y, z1);
             }
         }
@@ -131,7 +132,7 @@ final class CabinGrid implements AutoCloseable {
         var data = new CompoundTag();
         boolean multiple = columns.length > 1;
         data.putInt("Format", multiple ? 2 : 1);
-        if (multiple) data.putInt("Plan", cabin.plan().id);
+        if (cabin.plan().id != 0) data.putInt("Plan", cabin.plan().id);
         data.putInt("Slot", address.slot());
         data.putUUID("Owner", cabin.getUUID());
         var machines = new CompoundTag();
