@@ -1,8 +1,13 @@
 package dev.starship.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.starship.cabin.CabinPlan;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import net.minecraft.client.model.geom.ModelPart;
@@ -18,6 +23,9 @@ final class CabinShell {
     static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
     private static final int PEARL = 0xffe5eff6, TRIM = 0xff253748, LIGHT = 0xff94f5ff, GLASS = 0x245dcde6;
     private record Panel(ModelPart.Cube cube, int color) {}
+    // Shared across hulls, with no world references. Freed on resource reload and world unload.
+    private static final EnumMap<CabinPlan, VertexBuffer[]> MODELS = new EnumMap<>(CabinPlan.class);
+    private final MeshDraw renderer = new MeshDraw();
     private final CabinPlan plan;
     private final List<Panel> shell = new ArrayList<>(), windows = new ArrayList<>();
 
@@ -145,8 +153,42 @@ final class CabinShell {
         (color == GLASS ? windows : shell).add(new Panel(cube, color));
     }
 
+    static void releaseModels() {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.recordRenderCall(CabinShell::releaseModels);
+            return;
+        }
+        for (var models : MODELS.values())
+            for (var buffer : models) if (buffer != null) buffer.close();
+        MODELS.clear();
+    }
+
     void opaque(PoseStack stack, MultiBufferSource buffers, int light) {
-        var solid = buffers.getBuffer(RenderType.entityCutout(WHITE));
+        var layer = RenderType.entityCutout(WHITE);
+        if (!MeshDraw.ENABLED) {
+            panels(stack, buffers.getBuffer(layer), light);
+            return;
+        }
+        // Interior block light is always 13. Maximum 16 sky levels per plan, instantiated on demand.
+        int sky = LightTexture.sky(light);
+        var models = MODELS.computeIfAbsent(plan, p -> new VertexBuffer[16]);
+        if (models[sky] == null) {
+            try (var storage = new ByteBufferBuilder(64 * 1024)) {
+                var builder = MeshDraw.builder(storage);
+                panels(new PoseStack(), builder, light);
+                models[sky] = MeshDraw.upload(builder.buildOrThrow());
+                if (MeshStats.ENABLED) MeshStats.shellBakes++;
+            }
+        }
+        var model = models[sky];
+        renderer.draw(layer, stack, () -> {
+            model.bind();
+            model.draw();
+        });
+        if (MeshStats.ENABLED) MeshStats.shellDraws++;
+    }
+
+    private void panels(PoseStack stack, VertexConsumer solid, int light) {
         for (var p : shell) p.cube.compile(stack.last(), solid, p.color == LIGHT ? LightTexture.FULL_BRIGHT : light,
                 OverlayTexture.NO_OVERLAY, p.color);
     }

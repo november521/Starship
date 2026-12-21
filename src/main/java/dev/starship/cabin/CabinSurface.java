@@ -18,20 +18,36 @@ public final class CabinSurface {
     public static final class Page {
         private final int x, y, z;
         private final BitSet present = new BitSet();
-        private int revision;
+        private final SurfaceChanges changes = new SurfaceChanges();
 
         private Page(int x, int y, int z) { this.x = x; this.y = y; this.z = z; }
-        public int revision() { return revision; }
+        public int revision() { return changes.revision(); }
+        public int replacements() { return changes.replacements(); }
+        public int nextEdit(int start) { return changes.next(start); }
+        public void uploaded(int version) { changes.uploaded(version); }
         public boolean empty() { return present.isEmpty(); }
 
+        public int slot(Cell cell) {
+            return ((cell.y() - y) << 8) | ((cell.z() - z) << 4) | (cell.x() - x);
+        }
+
+        public Cell cell(int i) {
+            return new Cell(x + (i & 15), y + (i >> 8), z + (i >> 4 & 15));
+        }
+
         private void change(Cell cell, boolean exists) {
-            present.set(((cell.y() - y) << 8) | ((cell.z() - z) << 4) | (cell.x() - x), exists);
-            revision++;
+            int i = slot(cell);
+            if (exists && present.get(i)) {
+                changes.replace(i);
+            } else {
+                present.set(i, exists);
+                changes.invalidate();
+            }
         }
 
         public void visit(Consumer<Cell> consumer) {
             for (int i = present.nextSetBit(0); i >= 0; i = present.nextSetBit(i + 1))
-                consumer.accept(new Cell(x + (i & 15), y + (i >> 8), z + (i >> 4 & 15)));
+                consumer.accept(cell(i));
         }
     }
 
@@ -85,7 +101,7 @@ public final class CabinSurface {
         for (int j = Math.max(0, y - 1) >> 4; j <= Math.min(size.height() - 1, y + 1) >> 4; j++)
             for (int k = Math.max(0, z - 1) >> 4; k <= Math.min(size.length() - 1, z + 1) >> 4; k++)
                 for (int i = Math.max(0, x - 1) >> 4; i <= Math.min(size.width() - 1, x + 1) >> 4; i++)
-                    pages[(j * depth + k) * width + i].revision++;
+                    pages[(j * depth + k) * width + i].changes.invalidate();
     }
 
     /** A machine animation must never invalidate all the floor tiles in its section. */
@@ -98,6 +114,7 @@ public final class CabinSurface {
                 && after.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         boolean changedOcclusion = lighting.opaque(c.x(), c.y(), c.z()) != solid;
         lighting.set(c, solid, Math.clamp(emission, 0, 15));
+        if (changedOcclusion) invalidate(c);
         if (before == after) return;
         boolean oldDynamic = moving(before), nextDynamic = moving(after);
         if (nextDynamic) dynamic.put(c, after);
@@ -108,6 +125,5 @@ public final class CabinSurface {
         int x = c.x() - size.minX(), y = c.y(), z = c.z() - size.minZ();
         int at = ((y >> 4) * depth + (z >> 4)) * width + (x >> 4);
         pages[at].change(c, isStatic);
-        if (changedOcclusion) invalidate(c);
     }
 }

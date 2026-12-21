@@ -72,6 +72,7 @@ public final class CabinClient {
 
     @SubscribeEvent public static void unloaded(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
+            CabinShell.releaseModels();
             TRACKED.removeIf(ship -> {
                 if (ship.level() != event.getLevel()) return false;
                 CabinMeshes.release(ship);

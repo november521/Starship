@@ -34,6 +34,7 @@ public final class SpaceBenchmark {
     private static final Chamber chamber = new Chamber();
     private static final boolean CARGO = Boolean.getBoolean("spacebenchmark.cargo");
     private static final boolean MECHANICS = Boolean.getBoolean("spacebenchmark.mechanics");
+    private static final boolean MESH = !System.getProperty("spacebenchmark.mesh", "none").equals("none");
     private static RoomExperiment experiment;
     private static volatile String result;
     private static final boolean DIG = Boolean.getBoolean("spacebenchmark.dig");
@@ -66,6 +67,7 @@ public final class SpaceBenchmark {
     }
 
     @SubscribeEvent public static void frame(RenderFrameEvent.Post event) throws IOException {
+        if (MESH) MeshComparison.capture();
         if (screenshot) {
             var mc = Minecraft.getInstance();
             try (var image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
@@ -187,6 +189,10 @@ public final class SpaceBenchmark {
             }
         }
         if (time < 180) return;
+        if (MESH) {
+            MeshComparison.tick(mc, chamber, time - 180);
+            return;
+        }
         if (CARGO || MECHANICS) {
             if (time == 180) {
                 var id = p.getUUID();

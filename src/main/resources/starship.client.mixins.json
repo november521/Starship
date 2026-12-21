@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.starship.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CabinMovement", "CabinGait", "ClientColumns", "CabinPicking", "CabinAttack", "CabinCracks", "CabinParticles", "CabinFog"],
+  "client": ["CabinMovement", "CabinGait", "ClientColumns", "CabinPicking", "CabinAttack", "CabinCracks", "CabinParticles", "CabinFog", "CabinBuffer"],
   "injectors": {"defaultRequire": 1}
 }

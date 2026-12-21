@@ -3,10 +3,8 @@ package dev.starship.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinSurface;
@@ -31,23 +29,20 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.data.ModelData;
-import org.joml.Matrix4f;
 
 /** Local-space solid meshes. Turning or translating a ship never rebuilds its vertices. */
 @EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
 final class CabinMeshes implements AutoCloseable {
     private static final Map<CabinEntity, CabinMeshes> LIVE = new IdentityHashMap<>();
     private static final Direction[] SIDES = Direction.values();
-    private static final boolean ENABLED = !Boolean.getBoolean("starship.disableCabinMeshes")
-            && !ModList.get().isLoaded("iris") && !ModList.get().isLoaded("oculus");
+    private static final boolean PATCHES = !Boolean.getBoolean("starship.disableCabinPatches");
     private static final int MINIMUM = 64;
     private final CabinSurface source;
     private final Part[] parts;
-    private final Matrix4f transform = new Matrix4f();
+    private final MeshDraw renderer = new MeshDraw();
 
     private CabinMeshes(CabinSurface source) {
         this.source = source;
@@ -63,6 +58,7 @@ final class CabinMeshes implements AutoCloseable {
     private static void clear() {
         for (var meshes : LIVE.values()) meshes.close();
         LIVE.clear();
+        CabinShell.releaseModels();
     }
 
     static void release(CabinEntity ship) {
@@ -77,7 +73,7 @@ final class CabinMeshes implements AutoCloseable {
     static void render(CabinEntity ship, BlockRenderDispatcher blocks, PoseStack stack,
                        BiConsumer<Cell, BlockState> draw) {
         var surface = ship.surface();
-        if (!ENABLED || surface == null || ship.blocks().size() < MINIMUM) {
+        if (!MeshDraw.ENABLED || surface == null || ship.blocks().size() < MINIMUM) {
             if (LIVE.containsKey(ship)) release(ship);
             ship.blocks().forEach(draw);
             return;
@@ -98,32 +94,19 @@ final class CabinMeshes implements AutoCloseable {
         for (int i = 0; i < parts.length; i++) {
             var page = source.page(i);
             var part = parts[i];
-            if (part.revision != page.revision()) part.rebuild(page, ship, blocks);
+            if (part.revision != page.revision()) part.update(page, ship, blocks);
             visible |= part.vertices != null;
         }
         if (!visible) return;
-        // RenderSystem already contains the camera rotation. The entity stack supplies the
-        // camera-relative translation and the interpolated heading, exactly once.
-        transform.set(RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
-        var layer = Sheets.solidBlockSheet();
-        layer.setupRenderState();
-        try {
-            var shader = RenderSystem.getShader();
-            shader.setDefaultUniforms(VertexFormat.Mode.QUADS, transform, RenderSystem.getProjectionMatrix(),
-                    Minecraft.getInstance().getWindow());
-            shader.apply();
-            try {
-                for (var part : parts) {
-                    if (part.vertices == null) continue;
-                    part.vertices.bind();
-                    part.vertices.draw();
-                }
-            } finally {
-                shader.clear();
-            }
-        } finally {
-            VertexBuffer.unbind();
-            layer.clearRenderState();
+        renderer.draw(Sheets.solidBlockSheet(), stack, this::drawPages);
+    }
+
+    private void drawPages() {
+        for (var part : parts) {
+            if (part.vertices == null) continue;
+            part.vertices.bind();
+            part.vertices.draw();
+            if (MeshStats.ENABLED) MeshStats.blockDraws++;
         }
     }
 
@@ -134,34 +117,72 @@ final class CabinMeshes implements AutoCloseable {
         private VertexBuffer vertices;
         private int revision = -1;
 
-        void rebuild(CabinSurface.Page page, CabinEntity ship, BlockRenderDispatcher blocks) {
-            close();
-            if (!page.empty()) {
-                try (var storage = new ByteBufferBuilder(64 * 1024)) {
-                    var builder = new BufferBuilder(storage, VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
-                    var bake = new Bake(ship.surface().lighting(), ship.surface().ambient(), blocks, builder);
-                    page.visit(cell -> {
-                        var state = ship.blocks().get(cell);
-                        if (!bake.add(cell, state)) fallback.put(cell, state);
-                    });
-                    var data = builder.build();
-                    if (data != null) {
-                        vertices = new VertexBuffer(VertexBuffer.Usage.STATIC);
-                        try {
-                            vertices.bind();
-                            vertices.upload(data);
-                        } finally {
-                            VertexBuffer.unbind();
-                        }
-                    }
-                }
+        private QuadRanges ranges;
+
+        void update(CabinSurface.Page page, CabinEntity ship, BlockRenderDispatcher blocks) {
+            int version = page.revision();
+            if (!PATCHES || page.replacements() == 0 || ranges == null || !patch(page, ship, blocks)) {
+                rebuild(page, ship, blocks);
             }
-            revision = page.revision();
+            revision = version;
+            page.uploaded(version);
+        }
+
+        private boolean patch(CabinSurface.Page page, CabinEntity ship, BlockRenderDispatcher blocks) {
+            try (var storage = new ByteBufferBuilder(4096)) {
+                var patch = new MeshPatch(page.replacements());
+                var builder = MeshDraw.builder(storage);
+                var bake = new Bake(ship.surface().lighting(), ship.surface().ambient(), blocks, builder);
+                int cells = 0;
+                for (int i = page.nextEdit(0); i >= 0; i = page.nextEdit(i + 1)) {
+                    var cell = page.cell(i);
+                    var state = ship.blocks().get(cell);
+                    if (state == null || fallback.containsKey(cell)) return false;
+                    int before = bake.quads;
+                    if (!bake.add(cell, state)) return false;
+                    int size = bake.quads - before;
+                    int first = ranges.match(i, size);
+                    if (first < 0) return false;
+                    patch.add(first, size);
+                    cells++;
+                }
+                try (var data = builder.build()) {
+                    if (cells == 0 || !patch.apply(vertices, data)) return false;
+                }
+                if (MeshStats.ENABLED) {
+                    MeshStats.patches++;
+                    MeshStats.cells += cells;
+                }
+                return true;
+            }
+        }
+
+        private void rebuild(CabinSurface.Page page, CabinEntity ship, BlockRenderDispatcher blocks) {
+            close();
+            if (MeshStats.ENABLED) MeshStats.rebuilds++;
+            if (page.empty()) return;
+            try (var storage = new ByteBufferBuilder(64 * 1024)) {
+                var builder = MeshDraw.builder(storage);
+                var bake = new Bake(ship.surface().lighting(), ship.surface().ambient(), blocks, builder);
+                var index = PATCHES ? new QuadRanges() : null;
+                page.visit(cell -> {
+                    var state = ship.blocks().get(cell);
+                    if (!bake.add(cell, state)) fallback.put(cell, state);
+                    else if (index != null) index.append(page.slot(cell), bake.quads);
+                    if (MeshStats.ENABLED) MeshStats.visits++;
+                });
+                var data = builder.build();
+                if (data == null) return;
+                if (index != null && data.drawState().vertexCount() == index.total() * 4
+                        && data.indexBuffer() == null) ranges = index;
+                vertices = MeshDraw.upload(data);
+            }
         }
 
         @Override public void close() {
             if (vertices != null) vertices.close();
             vertices = null;
+            ranges = null;
             fallback.clear();
         }
     }
@@ -171,6 +192,7 @@ final class CabinMeshes implements AutoCloseable {
         private final int ambient;
         private final BlockRenderDispatcher blocks;
         private final BufferBuilder output;
+        private int quads;
         private final float[] shade = new float[4];
         private final int[] lights = new int[4];
         private final RandomSource random = RandomSource.create(42);
@@ -214,6 +236,7 @@ final class CabinMeshes implements AutoCloseable {
         }
 
         private void emit(Cell cell, BlockState state, List<BakedQuad> quads) {
+            this.quads += quads.size();
             for (var quad : quads) {
                 int rgb = quad.isTinted() ? Minecraft.getInstance().getBlockColors()
                         .getColor(state, null, null, quad.getTintIndex()) : -1;

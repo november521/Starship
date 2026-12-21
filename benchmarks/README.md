@@ -69,3 +69,19 @@ python benchmarks/mechanics.py benchmarks/build/measure-mA benchmarks/build/meas
 - 时间以集成服务端观测刻计。第 0 刻生成机关和水源，4 刻投入两组铜锭，19 刻检查脚下石板、灯、木板上的物品和水面。启动架空一格的蜂蜜块活塞，30 刻断电并收走水源，46 刻检查收回后的货物，移除脚下石板。55 刻启动推石英块的活塞，逐刻记录推人过程，76 刻断电，95 刻再次检查。
 - 第 95 刻重新注水并搭好水道。在原站位四周围起 3 × 3 格、两格深的水池，覆盖活塞推人后的不同落脚位置。保留原站位，不对玩家做额外传送。138 刻各向静水池和水道释放 7 个零初速铜锭。再过 20、55、100 刻检查玩家眼睛、物品浮力及水平漂移。每组 7 个铜锭均在检查后移除，木板上的一组专门用于检查松开开关。
 - `result.txt` 的 PASS 覆盖房间完整性和三组运动货物数量。运行 `mechanics.py` 复核样本身份、环境、记录完整性、起点、开关状态、活塞目标格、水格数、玩家位置是否在池中和浸水状态，并打印各组位移。位移存在差异时保留原始数字。对比时不要把 PASS 解释成所有细节与原版完全相同。
+
+## 核对静态网格的局部更新
+
+本组只做正确性核验，在捕获时同步读取 GPU 数据。每个场景都要用同一份 Alpha.16 JAR。请使用支持 OpenGL 4.5 的测试机完成三路对照。游戏在较老的桌面 OpenGL 上会自动选择绑定缓冲区的路径。
+
+```powershell
+$jar = '-Psubject=../build/libs/starship-0.1.0-alpha.16.jar'
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=ds1 -Pmesh=direct $jar runClient
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=gl1 -Pmesh=bound $jar runClient
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=pg1 -Pmesh=page $jar runClient
+python benchmarks/meshes.py benchmarks/build/measure-ds1 benchmarks/build/measure-gl1 benchmarks/build/measure-pg1
+```
+
+1. 三个进程按完全相同的顺序改动 13,712 格厚壁房间。先改单块，再同时修改两处分区内的多块，替换被遮挡的一格，挖出窗口、装玻璃、安装光源、还原。最后实际放入箱子和漏斗，确认 16 个金锭守恒且中途仍在输送，再拆除还原。每个阶段保存一帧图像及 8 个不透明分区的哈希。
+2. `direct` 使用 OpenGL 4.5 直接上传改动，`bound` 强制先绑定再恢复，`page` 关闭局部上传作为对照。验证程序逐一比对分区与阶段，检查拆墙触发重建、隐藏面没有泄漏、原状可恢复、漏斗输送没有重建地板。顶点按原始字节比较，仅清除每个 36 字节顶点末尾没有定义的填充字节。玻璃和箱子由独立路径绘制，另看截图检查。
+3. `meshes.txt` 的数字为本次进程的累计计数。`rebuilds` 与 `visits` 统计分区重建次数和重建访问的静态格数。`uploads` 为整批上传的顶点字节数，含舰壳。`patches`、`cells`、`patchBytes` 分别为局部更新的分区批数、格数与上传字节数。所有计数均在独立性能测试时关闭。不要把网格字节数当成网络流量或帧率。

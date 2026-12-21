@@ -19,7 +19,10 @@ def fast = providers.gradleProperty("quick").isPresent()
 def digging = providers.gradleProperty("dig").isPresent()
 def cargo = providers.gradleProperty("cargo").isPresent()
 def mechanics = providers.gradleProperty("mechanics").isPresent()
-if ([digging, cargo, mechanics].count(true) > 1) throw new GradleException("Select one test at a time")
+def mesh = providers.gradleProperty("mesh").getOrElse("none")
+if (!(mesh in ["none", "direct", "bound", "page"]) || mesh != "none" && engine != "starship")
+    throw new GradleException("Use -Pmesh=direct, bound or page with Starship")
+if ([digging, cargo, mechanics, mesh != "none"].count(true) > 1) throw new GradleException("Select one test at a time")
 neoForge {
     version = '21.1.248'
     runs {
@@ -32,6 +35,12 @@ neoForge {
             systemProperty 'spacebenchmark.dig', digging.toString()
             systemProperty 'spacebenchmark.cargo', cargo.toString()
             systemProperty 'spacebenchmark.mechanics', mechanics.toString()
+            systemProperty 'spacebenchmark.mesh', mesh
+            if (mesh != "none") {
+                systemProperty 'starship.profileMeshes', 'true'
+                systemProperty 'starship.disableCabinPatches', (mesh == "page").toString()
+                systemProperty 'starship.bindCabinBuffers', (mesh == "bound").toString()
+            }
         }
     }
     mods { spacebenchmark { sourceSet sourceSets.main } }
