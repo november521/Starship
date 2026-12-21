@@ -77,6 +77,8 @@ flowchart TD
 | --- | --- | --- |
 | 乘员、脚底和朝向 | [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) → [CrewDelta](../src/main/java/dev/starship/cabin/CrewDelta.java) → [CrewView](../src/main/java/dev/starship/cabin/CrewView.java) | 最多 8 人。登舱分配会话，成员变化发全表，其他刻只发变化。客户端输入包含按键、相对视角和序号，最终位置由服务端计算 |
 | 个人走跳 | [Walker](../moving-space/src/main/java/dev/starship/space/cabin/Walker.java) 在两端共用 | 服务器最多缓冲 4 步，每刻执行至多一步。缺包短暂停顿，持续静默恢复重力和刹停。客户端最多重放 32 步。跃迁切换批次，清空先前输入 |
+| 材质与攀爬 | [Footing](../moving-space/src/main/java/dev/starship/space/cabin/Footing.java) 和 [CabinFooting](../src/main/java/dev/starship/cabin/CabinFooting.java) | 游戏层只查询当前舰的脚下支撑、脚边方块和玩家属性。运动层计算惯性、速度、跳跃、回弹和攀爬。服务端、客户端与校正时重放的按键走同一条路径 |
+| 重登和延迟恢复 | [CrewReturn](../src/main/java/dev/starship/cabin/CrewReturn.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 只在登录时短暂等待已保存的舱体，主动走远、跨维度、失权或 100 刻超时后释放。客户端停顿后若登舰会话、航程及上次投影仍匹配，继续用船内坐标。玩家传送离舰时恢复原版控制 |
 | 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 4 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
 | 视角、步态 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 将脚底的前后两点分别用船的前后位姿投影。视角只插值船的转角。步幅、脚步声、落地和身体偏转取自相对位移 |
 | 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 每个维度按舰号分配固定地址。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。空舱按需开列，最后一人离开 100 刻后快照并注销 |
