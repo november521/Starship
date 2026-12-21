@@ -45,6 +45,17 @@ python verification/verify_motion.py build/flight-evidence
 
 在根目录执行 `gradlew -Psmoke -Pg0=mining runClient`，检查 `build/smoke-mining/result.txt` 与同目录的 `mining-aim.png`、`mining-orbit.png`、`mining-burst.png`、`mining-scatter.png`。要核对碎片和声音出现的具体时刻，见[四组按键复测](../benchmarks/README.md#挖掘行为对照)。`verify_mining.py` 只用 Python 标准库。
 
+## 舱内实体
+
+```powershell
+.\gradlew.bat -Psmoke -Pg0=residents runClient
+.\gradlew.bat -Psmoke -Pg0=residents-reload runClient
+.\gradlew.bat -Psmoke -Pg0=passage runClient
+.\gradlew.bat -Psmoke -Pg0=crowd runClient
+```
+
+第一项核对生存扣数、原版寻路绕墙、雪球撞墙和 4,096 格移动。第二项重开第一项的原档，核对 UUID、落脚和命名。第三项检查倾斜舱口的归属切换、压力板与外部传送。第四项以 13,712 个方块、96 只动物和 32 个盔甲架测试纯随舰和开启 AI 后的行为。采样为集成服务器每刻 Pre 到 Post 的耗时，包含世界的其他工作，不能单凭这项结果推断相对其他引擎的快慢。
+
 ## 容器掉落与坐垫
 
 `spill` 可以单独运行。测试读取原版生成物品实体时的位置、速度和物品组件，核对投影及第一步移动。分别检查移动中拆满箱、两次拒绝放置、双箱只拆一半、木桶和漏斗、潜影盒保留内容，以及踩下压力板触发的拆桶回调。输出里背包数量和甲板余量分开统计。原版随机拆分的堆数每次会变。

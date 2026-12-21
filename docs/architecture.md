@@ -1,6 +1,6 @@
 # 星舰架构与开发约定
 
-**适用范围**　星舰 0.1.0-alpha.20，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+**适用范围**　星舰 0.1.0-alpha.21，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
 
 一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
 
@@ -17,6 +17,7 @@
 | G0 随动、支撑和建造 | [MovingSpace](../moving-space/README.md) 与 [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) | 在舱与支撑分离、视线、半砖、旧包、转向与断线 |
 | G0 机器和转移 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) 与 [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java) | 库存唯一性、会话关停、区块释放、名单冻结、只提交一次 |
 | G0 容器和掉落物 | [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java)、[LooseCargo](../src/main/java/dev/starship/cabin/LooseCargo.java) | 保留原版物品实体、生成位置和速度，碰撞使用更新后的方块形状，放置预测不能注册真实机器 |
+| G0 活动实体 | [DeckResidents](../src/main/java/dev/starship/cabin/DeckResidents.java)、[BodyIndex](../moving-space/src/main/java/dev/starship/space/cabin/BodyIndex.java) | 世界独立保存实体，船记录 UUID 与局部坐标。转向不重排局部索引，离舰或卸载后清理引用 |
 | G0 固定坐垫 | [CabinSeat](../src/main/java/dev/starship/cabin/CabinSeat.java)、[CreateSeat](../src/main/java/dev/starship/cabin/create/CreateSeat.java)、[SeatSave](../src/main/java/dev/starship/cabin/create/SeatSave.java) | 实体注册和乘坐前分别验证，座位占用、骑乘高度与下座交给机械动力，存档保留安全站位 |
 | 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
 | 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
@@ -85,7 +86,7 @@ flowchart TD
 | 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 6 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
 | 视角、步态 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 将脚底的前后两点分别用船的前后位姿投影。视角只插值船的转角。步幅、脚步声、落地和身体偏转取自相对位移 |
 | 破坏与显示 | [CabinMining](../src/main/java/dev/starship/cabin/CabinMining.java) 和 [PendingBreaks](../moving-space/src/main/java/dev/starship/space/cabin/PendingBreaks.java) | 原版服务端判定破坏。客户端只暂时跳过已挖完的格子，更新表面和选择射线。拒绝按请求号恢复，离舰、换场景或超时也恢复。库存、方块实体与玩家碰撞保留到权威更新 |
-| 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 首次登船时按舰号保留地址，首次使用时才打开空舱的列。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。最后一人离开 100 刻后快照并注销 |
+| 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 首次登船时按舰号保留地址，首次使用时才打开空舱的列。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。玩家和活动实体都离开后，按原有休眠条件快照并注销 |
 | 碰撞、选择和显示 | [CabinLayout](../src/main/java/dev/starship/cabin/CabinLayout.java)、[CabinDelta](../src/main/java/dev/starship/cabin/CabinDelta.java) | 碰撞和选取轮廓分别缓存。结构修订号随块种或形状变更。初次追踪、唤醒与休眠传全景，平时按位图读取改动。只用原生更新标签，单格上限 8 KiB、单包合计 512 KiB，超过预算略去该显示标签 |
 | 准星和使用顺序 | [CabinPicking](../src/client/java/dev/starship/client/mixin/CabinPicking.java) 与 [CabinUse](../src/client/java/dev/starship/client/mixin/CabinUse.java) | 将方块命中点换算到玩家所在世界，原版与实体比较距离。只有胜出的方块返回舱内地址。原版决定主手、副手和空中使用。客户端放置中的临时写入只在本次调用内可见，最终显示由舱内同步决定 |
 | 交互与原生菜单 | [CabinInteraction](../src/main/java/dev/starship/cabin/CabinInteraction.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 服务端核对会话、航程批次和命中的方块，放置时也核对相邻格。移动中的点击只等待已入队的对应步子，再查持物和射线。原版物品按自身的液体模式选取目标。开箱后保留原生菜单的距离、权限和槽位校验，另查舰船与设备身份，无需持续瞄准 |
@@ -105,6 +106,12 @@ flowchart TD
 5. Minecraft 实体保存全局位姿。乘员发生变化时才发布局部坐标，装修成功或加载时才发布整份装修表。客户端从只读快照绘制，不逐刻解析模型，也不通过渲染包围盒决定能否生成。
 
 运行时的乘员编号、按键、编辑冷却、驾驶权、速度和插值目标不进入模组存档。重新加载后从停泊状态开始。原版可能自行恢复骑乘关系，恢复骑乘不授予驾驶权。
+
+### G0 实体边界
+
+[碰撞入口](../src/main/java/dev/starship/cabin/mixin/ResidentMotion.java)只在需要舱内方块形状的计算中变换包围盒和位移。地面导航在船内建立节点，控制器收到的是当前帧的世界坐标。投掷物命中返回世界命中点和原方块地址。实体经过原版实体管理器注册以后，其自身的世界位置始终保持在可玩区域。新增兼容先检查这些公共入口，避免注册各个生物的独立更新逻辑。
+
+G0 协议 15 在已有的 `starship:cargo` 相对位置消息中标记普通活动实体，按舰船、转移代数、实体 ID 和 UUID 关联。客户端下载初始位置，之后只校正相对运动。实体的创建、销毁、装备与生命值等仍由原版同步。存档中的 `Residents` 只保存 UUID 与坐标。旧档没有该字段时按空集合处理。限制见[实体验收](g0-15-4-acceptance.md)。
 
 ## 坐标、存档与协议
 

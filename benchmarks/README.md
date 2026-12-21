@@ -33,8 +33,8 @@ python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/meas
 ```powershell
 .\gradlew.bat -p benchmarks -Pdig -Pengine=terrain -Psample=digV runClient
 .\gradlew.bat -p benchmarks -Pdig -Pengine=sable -Psample=digB '-Psubject=../build/subjects/sable.jar' runClient
-.\gradlew.bat -p benchmarks -Pdig -Pengine=starship -Psample=digA '-Psubject=../build/libs/starship-0.1.0-alpha.20.jar' runClient
-.\gradlew.bat -p benchmarks -Pdig -PdigLag -Pengine=starship -Psample=digL '-Psubject=../build/libs/starship-0.1.0-alpha.20.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -Pengine=starship -Psample=digA '-Psubject=../build/libs/starship-0.1.0-alpha.21.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -PdigLag -Pengine=starship -Psample=digL '-Psubject=../build/libs/starship-0.1.0-alpha.21.jar' runClient
 python verification/verify_mining.py benchmarks/build/measure-digV benchmarks/build/measure-digB benchmarks/build/measure-digA benchmarks/build/measure-digL
 ```
 
