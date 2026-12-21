@@ -49,7 +49,7 @@ public final class CabinEntity extends Entity {
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> EPOCH =
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
-    private static final String SESSION = "StarshipCabin";
+    private static final String SESSION = CrewReturn.SESSION;
     private final CabinInterior interior = new CabinInterior(this);
     private final CabinLayout layout = interior.layout;
     final CabinTravel flight = new CabinTravel(this);
@@ -163,6 +163,10 @@ public final class CabinEntity extends Entity {
     public float viewYaw(Player player) { return view.yaw(player); }
     public float viewPitch(Player player) { return view.pitch(player); }
 
+    public Cell supportingCell(Point feet) {
+        return layout.deck.support(feet.x(), feet.y(), feet.z(), Walker.RADIUS);
+    }
+
     public boolean standingFits(Player player) {
         var at = feet(player);
         return at != null && layout.deck.fits(at);
@@ -177,7 +181,7 @@ public final class CabinEntity extends Entity {
     public int latestInput(Player player) { return view.latest(player); }
 
     public int predict(Player player, int keys, float yaw) {
-        return view.predict(layout.deck, player, keys, yaw, epoch());
+        return view.predict(interior, player, keys, yaw, epoch());
     }
 
     public Walker.State motion(Player p) {
@@ -199,6 +203,14 @@ public final class CabinEntity extends Entity {
     Workshop workshop() { return interior.room(); }
     public boolean travelling() { return flight.transferring(); }
     public boolean running() { return flight.moving(); }
+    @Override public boolean shouldRenderAtSqrDistance(double distanceSquared) {
+        // The 1x1 anchor is deliberately small. It is not the size of a hangar.
+        if (plan() == CabinPlan.TRIAL || plan() == CabinPlan.DOCK)
+            return super.shouldRenderAtSqrDistance(distanceSquared);
+        double reach = getType().clientTrackingRange() * 16.0 * getViewScale();
+        return distanceSquared < reach * reach;
+    }
+
     @Override public AABB getBoundingBoxForCulling() { return flight.bounds(pose()).inflate(1); }
 
     public CabinPlan plan() { return layout.plan(); }
@@ -288,17 +300,8 @@ public final class CabinEntity extends Entity {
     }
 
     public static CabinEntity current(ServerPlayer player) {
-        if (!player.getPersistentData().contains(SESSION)) return null;
-        var tag = player.getPersistentData().getCompound(SESSION);
-        return tag.hasUUID("ship") && player.serverLevel().getEntity(tag.getUUID("ship")) instanceof CabinEntity c
-                && c.contains(player) ? c : null;
-    }
-
-    public static void recover(ServerPlayer player) {
-        if (player.tickCount > 120 || player.tickCount % 5 != 0 || !player.getPersistentData().contains(SESSION)) return;
-        var tag = player.getPersistentData().getCompound(SESSION);
-        if (tag.hasUUID("ship") && player.serverLevel().getEntity(tag.getUUID("ship")) instanceof CabinEntity c
-                && !c.contains(player) && c.nearby(player, 2)) c.board(player, decode(tag));
+        var cabin = CabinColumns.of(player.level()).occupants.get(player.getUUID());
+        return cabin != null && cabin.contains(player) && !cabin.isRemoved() ? cabin : null;
     }
 
     private void publishCrew(boolean full) {
@@ -310,6 +313,7 @@ public final class CabinEntity extends Entity {
                     || m.sent.yaw() != m.yaw || m.sent.pitch() != m.pitch) {
                 var saved = encode(entry.state().feet());
                 saved.putUUID("ship", getUUID());
+                saved.putString("Dimension", level().dimension().location().toString());
                 saved.putBoolean("Pilot", entry.pilot());
                 saved.putFloat("Yaw", m.yaw);
                 saved.putFloat("Pitch", m.pitch);
@@ -346,7 +350,7 @@ public final class CabinEntity extends Entity {
 
     public boolean board(ServerPlayer player) { return board(player, null); }
 
-    private boolean board(ServerPlayer p, Point saved) {
+    boolean board(ServerPlayer p, Point saved) {
         if (!ShipAccess.aboard(p) || p.level() != level() || p.isPassenger() || current(p) != null
                 || crew.size() >= CrewDelta.LIMIT || flight.transferring() || distanceToSqr(p) > 64 * 64 || isRemoved()) return false;
         if (!interior.ready() && !interior.connect()) {
@@ -360,7 +364,7 @@ public final class CabinEntity extends Entity {
         Member m = new Member(p, entry);
         if (saved != null) {
             var stored = p.getPersistentData().getCompound(SESSION);
-            if (pilot == null && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) pilot = p.getUUID();
+            if (pilot == null && ShipAccess.operate(p) && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) pilot = p.getUUID();
             float yaw = stored.getFloat("Yaw"), pitch = stored.getFloat("Pitch");
             if (Float.isFinite(yaw)) m.yaw = Mth.wrapDegrees(yaw);
             if (Math.abs(pitch) <= 90) m.pitch = pitch;
@@ -382,6 +386,7 @@ public final class CabinEntity extends Entity {
 
     private boolean attach(Member m) {
         var p = m.player;
+        m.body.surfaces(new CabinFooting(interior, p));
         crew.put(p.getUUID(), m);
         CabinColumns.of(level()).occupants.put(p.getUUID(), this);
         p.closeContainer();

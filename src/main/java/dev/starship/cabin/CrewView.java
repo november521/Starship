@@ -111,7 +111,7 @@ final class CrewView {
         return p.getUUID().equals(local) ? prediction.latest() : 0;
     }
 
-    int predict(Deck deck, Player p, int keys, float yaw, int epoch) {
+    int predict(CabinInterior interior, Player p, int keys, float yaw, int epoch) {
         var self = roster.get(p.getUUID());
         if (self == null || this.epoch != epoch) return 0;
         if (!self.player().equals(local)) {
@@ -119,7 +119,8 @@ final class CrewView {
             remotes.remove(local);
             session = self.session();
             prediction = new MotionPrediction(self.ack(), self.state());
+            prediction.surfaces(new CabinFooting(interior, p));
         }
-        return prediction.predict(deck, keys, yaw);
+        return prediction.predict(interior.layout.deck, keys, yaw);
     }
 }

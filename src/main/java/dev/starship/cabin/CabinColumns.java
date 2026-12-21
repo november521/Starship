@@ -4,6 +4,7 @@ import dev.starship.space.cabin.CabinAddress;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.minecraft.core.registries.Registries;
@@ -23,6 +24,7 @@ public final class CabinColumns {
     final DockIndex docks = new DockIndex();
     final java.util.Map<java.util.UUID, LooseCargo> cargo = new java.util.HashMap<>();
     final java.util.Map<java.util.UUID, CabinEntity> occupants = new java.util.HashMap<>();
+    final java.util.Map<ServerPlayer, CrewReturn> returning = new java.util.IdentityHashMap<>();
     private volatile EmptyLevelChunk missing;
 
     public static CabinColumns of(Level level) { return ((Host) level).starship$columns(); }

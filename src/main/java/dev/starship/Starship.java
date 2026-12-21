@@ -4,6 +4,7 @@ import dev.starship.command.ShipCommands;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinColumns;
 import dev.starship.cabin.CabinInput;
+import dev.starship.cabin.CrewReturn;
 import dev.starship.cabin.DockIndex;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
@@ -51,6 +52,7 @@ public final class Starship {
         bus.addListener(CruiseProtocol::register);
         bus.addListener(CabinInput::register);
         NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
+        NeoForge.EVENT_BUS.addListener(CrewReturn::login);
         NeoForge.EVENT_BUS.addListener(Starship::onToss);
         NeoForge.EVENT_BUS.addListener(Starship::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);
@@ -66,7 +68,7 @@ public final class Starship {
 
     private static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer p) {
-            CabinEntity.recover(p);
+            if (CrewReturn.tick(p)) return;
             var cabin = CabinEntity.current(p);
             if (cabin == null) DockIndex.sample(p);
             // Player.doTick only sees terrain. Restore the deck contact for native game mode and movement.
@@ -75,6 +77,7 @@ public final class Starship {
     }
 
     private static void onLeave(EntityLeaveLevelEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) CrewReturn.leave(player, event.getLevel());
         if (!event.getLevel().isClientSide && event.getEntity() instanceof ShipEntity ship) ship.releaseCruise();
     }
 }

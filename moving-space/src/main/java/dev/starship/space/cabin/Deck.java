@@ -71,6 +71,41 @@ public final class Deck {
     }
 
     /**
+     * Identify the supporting face under the foot print, even at the edge of a block.
+     * The closest block centre wins. On an exact tie prefer greater Y, then Z, then X.
+     * The cabin floor has no editable cell. Shapes may extend into an adjacent voxel.
+     */
+    public Cell support(double x, double y, double z, double radius) {
+        if (y <= EPS) return null;
+        double x0 = x + .5 - radius, x1 = x + .5 + radius, z0 = z - radius, z1 = z + radius;
+        int left = floor(x0 + EPS), right = floor(x1 - EPS), row = floor(y - EPS);
+        int back = floor(z0 + EPS), front = floor(z1 - EPS);
+        int halo = shapes.nearby(false, left, row, back, right, row, front) ? 1 : 0;
+        double nearest = Double.POSITIVE_INFINITY;
+        int sx = 0, sy = 0, sz = 0;
+        for (int j = Math.max(0, row - halo); j <= Math.min(space.height() - 1, row + halo); j++)
+            for (int k = Math.max(space.minZ(), back - halo); k <= Math.min(space.maxZ(), front + halo); k++)
+                for (int i = Math.max(space.minX(), left - halo); i <= Math.min(space.maxX(), right + halo); i++) {
+                    var boxes = shapes.get(i, j, k).solid();
+                    for (int index = 0; index < boxes.size(); index++) {
+                        var b = boxes.get(index);
+                        if (Math.abs(j + b.maxY() - y) > EPS || x1 <= i + b.minX() + EPS || x0 >= i + b.maxX() - EPS
+                                || z1 <= k + b.minZ() + EPS || z0 >= k + b.maxZ() - EPS) continue;
+                        double dx = i - x, dy = j + .5 - y, dz = k + .5 - z;
+                        double distance = dx * dx + dy * dy + dz * dz;
+                        if (distance <= nearest) {
+                            nearest = distance;
+                            sx = i;
+                            sy = j;
+                            sz = k;
+                        }
+                        break;
+                    }
+                }
+        return nearest == Double.POSITIVE_INFINITY ? null : new Cell(sx, sy, sz);
+    }
+
+    /**
      * Sweep the body's whole extent along one axis. Only visit the cells covered by the sweep.
      * An axis that hits a wall keeps the distance to contact, preserving motion along the other axis.
      * OVERLAP is the stationary query for headroom, boarding and collision checks.

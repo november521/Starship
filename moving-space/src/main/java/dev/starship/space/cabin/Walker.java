@@ -10,13 +10,14 @@ public final class Walker {
     public static final int FORWARD = 1, BACK = 2, LEFT = 4, RIGHT = 8, JUMP = 16, SNEAK = 32, SPRINT = 64;
     public static final int KEYS = FORWARD | BACK | LEFT | RIGHT | JUMP | SNEAK | SPRINT;
     private static final double MAX_STEP = .6, EPS = 1e-7;
-    private static final double GROUND_DRAG = .6 * .91, AIR_DRAG = .91;
+    private static final double AIR_DRAG = .91;
     private final double radius;
     private final boolean item;
     private double x, y, z, vx, vy, vz, size;
     private boolean supported, crouching, sprinting;
     private int jumpDelay;
     private PistonLimit piston;
+    private Footing.Sampler surfaces;
 
     public record State(Point feet, double vx, double vy, double vz, boolean supported,
                         boolean crouching, boolean sprinting, int jumpDelay) {
@@ -202,6 +203,13 @@ public final class Walker {
         return new Point(vx, vy, vz);
     }
 
+    /** Optional host callback. Never part of snapshots, never used for cargo. */
+    public void surfaces(Footing.Sampler sampler) { surfaces = sampler; }
+
+    private Footing footing(Deck deck) {
+        return surfaces == null || item ? Footing.PLAIN : surfaces.sample(deck, x, y, z, supported);
+    }
+
     public void step(Deck deck, int keys, double yaw) {
         if (!Double.isFinite(yaw)) throw new IllegalArgumentException("Bad yaw");
         if (!item && deck.opening() != null && deck.opening().outside(feet())) return;
@@ -222,30 +230,52 @@ public final class Walker {
                 return;
             }
         }
-        boolean launch = jumping && supported && jumpDelay == 0;
-        double drag = supported ? GROUND_DRAG : AIR_DRAG;
-        steer(keys, yaw, launch, wasCrouching);
+        var start = footing(deck);
+        boolean launch = jumping && supported && jumpDelay == 0 && start.jump() > 0;
+        double drag = supported ? start.friction() * AIR_DRAG : AIR_DRAG;
+        steer(keys, yaw, launch, wasCrouching, start);
         if (launch) {
-            vy = .42;
+            vy = Math.min(1, .42 * start.jump());
             jumpDelay = 10;
             supported = false;
         }
+        if (start.climb() != Footing.Climb.NONE) {
+            vx = Math.clamp(vx, -.15, .15);
+            vz = Math.clamp(vz, -.15, .15);
+            vy = Math.max(vy, crouching && start.climb() == Footing.Climb.LADDER ? 0 : -.15);
+        }
+        double oldX = x, oldY = y, oldZ = z;
+        double impact = 0;
         if (!supported) {
             double up = clip(deck, Axis.Y, vy);
             y += up;
-            if (Math.abs(up - vy) > EPS) vy = 0;
+            if (Math.abs(up - vy) > EPS) {
+                impact = Math.max(0, -vy);
+                vy = 0;
+            }
             supported = grounded(deck);
         }
+        boolean blocked = false;
         if (vx != 0 || vz != 0) {
             if (crouching && supported) trimLedge(deck);
+            double forwardX = vx, forwardZ = vz;
             horizontal(deck);
+            blocked = vx != forwardX || vz != forwardZ;
         }
-        // Store the velocity carried into the next tick. This includes the takeoff tick's ground drag.
-        vx = residual(vx * drag);
-        vz = residual(vz * drag);
-        if (vx == 0 && vz == 0) sprinting = false;
         supported = grounded(deck);
-        vy = supported ? 0 : (vy - .08) * .98;
+        var end = oldX == x && oldY == y && oldZ == z && impact == 0 ? start : footing(deck);
+        boolean rebounding = supported && impact > 0 && end.bounce() > 0 && !crouching;
+        if (rebounding) vy = impact * end.bounce();
+        if (supported && end.sticky() && !crouching && vy < .1) drag *= .4 + vy * .2;
+        boolean climbing = (jumping || blocked) && end.climb() != Footing.Climb.NONE;
+        if (climbing) vy = .2;
+        // Ground drag belongs to the takeoff surface. Speed modifiers belong to the landing surface.
+        vx = residual(vx * end.speed() * drag);
+        vz = residual(vz * end.speed() * drag);
+        if (vx == 0 && vz == 0) sprinting = false;
+        vy = supported && !rebounding && !climbing ? 0 : Math.clamp((vy - .08) * .98, -1, 1);
+        if (supported && vy > EPS) supported = false;
+        else if (supported) vy = 0;
     }
 
     /** Upright movement. Flow acts in deck coordinates and is replayed by client prediction. */
@@ -288,16 +318,16 @@ public final class Walker {
         if (supported) vy = 0;
     }
 
-    private void steer(int keys, double yaw, boolean launch, boolean wasCrouching) {
+    private void steer(int keys, double yaw, boolean launch, boolean wasCrouching, Footing start) {
         int side = bit(keys, LEFT) - bit(keys, RIGHT);
         int forward = bit(keys, FORWARD) - bit(keys, BACK);
         sprinting = (keys & SPRINT) != 0 && forward > 0 && !crouching;
         if (side == 0 && forward == 0) return;
         double angle = Math.toRadians(yaw);
         double sin = Math.sin(angle), cos = Math.cos(angle);
-        // Match dry stone. The input impulse is smaller in air and never erases existing momentum.
+        // The input impulse is smaller in air and never erases existing momentum.
         // Use the previous pose for key speed, the current pose for headroom and ledge safety.
-        double acceleration = (supported ? .1 : .02) * (sprinting ? 1.3 : 1);
+        double acceleration = (supported ? .1 * start.acceleration() : .02) * (sprinting ? 1.3 : 1);
         double input = .98 * (wasCrouching ? .3 : 1);
         if (side != 0 && forward != 0) input = Math.min(input, Math.sqrt(.5));
         double scale = input * acceleration;
@@ -306,7 +336,9 @@ public final class Walker {
         vz += side * scale * sin + (forward * scale + boost) * cos;
     }
 
-    private static double residual(double v) { return Math.abs(v) < .003 ? 0 : v; }
+    // The crew protocol permits one block per tick on each axis. In particular, an
+    // accelerating mod block must not produce an unbounded ledge sweep or an invalid packet.
+    private static double residual(double v) { return Math.abs(v) < .003 ? 0 : Math.clamp(v, -1, 1); }
 
     private boolean beyond(Deck deck, double dx, double dz) {
         return deck.clip(Axis.Y, x + dx, y, z + dz, radius, size, -MAX_STEP) <= -MAX_STEP + EPS;

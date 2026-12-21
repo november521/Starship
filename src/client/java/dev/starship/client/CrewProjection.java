@@ -1,7 +1,6 @@
 package dev.starship.client;
 
 import dev.starship.cabin.CabinEntity;
-import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
 import dev.starship.space.cabin.Walker;
@@ -17,7 +16,7 @@ final class CrewProjection {
     final CabinEntity ship;
     private final int session;
     private final int epoch;
-    private Point feet;
+    private Point feet, lastWorld;
     private float body, head, pitch;
     private double stride;
     private double peak;
@@ -31,6 +30,15 @@ final class CrewProjection {
 
     boolean applies(CabinEntity cabin, Player player) {
         return cabin == ship && session == ship.session(player) && epoch == ship.epoch();
+    }
+
+    /** A long render pause can apply several ship packets before the next player projection.
+     * The previous position belongs to exactly one boarding session and one voyage epoch.
+     * A teleport of the player, even if the old crew list is still present, invalidates it.
+     */
+    boolean atPreviousPosition(CabinEntity cabin, Player player) {
+        return lastWorld != null && applies(cabin, player)
+                && player.distanceToSqr(lastWorld.x(), lastWorld.y(), lastWorld.z()) < 1;
     }
 
     void update(Player player) {
@@ -48,6 +56,7 @@ final class CrewProjection {
         if (player.isSprinting() != state.sprinting()) player.setSprinting(state.sprinting());
         player.setPose(state.crouching() ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
         player.setPos(at.x(), at.y(), at.z());
+        lastWorld = at;
         float relative = self ? Mth.wrapDegrees(player.getYRot() - ship.heading()) : ship.viewYaw(player);
         if (!self) {
             player.setYRot(ship.heading() + relative);
@@ -105,10 +114,11 @@ final class CrewProjection {
         stride += walking;
         if (!landing && stride < 1.65) return;
         stride = 0;
-        var cell = new Cell(Mth.floor(at.x() + .5), Mth.floor(at.y() - 1e-5), Mth.floor(at.z()));
-        var block = ship.blocks().get(cell);
-        var sound = block == null ? SoundType.METAL : block.getSoundType(ship.level(), ship.blockPosition(), player);
-        Minecraft.getInstance().level.playLocalSound(player, sound.getStepSound(),
+        var cell = ship.supportingCell(at);
+        var block = cell == null ? null : ship.blocks().get(cell);
+        var pos = block == null ? null : ship.storage(cell);
+        var sound = pos == null ? SoundType.METAL : block.getSoundType(ship.level(), pos, player);
+        Minecraft.getInstance().level.playLocalSound(player, landing ? sound.getFallSound() : sound.getStepSound(),
                 SoundSource.PLAYERS, (landing ? .24f : .15f) * sound.getVolume(), sound.getPitch());
     }
 }

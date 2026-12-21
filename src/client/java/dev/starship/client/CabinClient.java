@@ -86,9 +86,13 @@ public final class CabinClient {
     public static CabinEntity active() {
         var mc = Minecraft.getInstance();
         if (current == null || current.isRemoved() || mc.player == null || current.level() != mc.level
-                || mc.player.isPassenger() || !current.contains(mc.player) || !current.nearby(mc.player, 6))
+                || mc.player.isPassenger() || !current.contains(mc.player))
             return null;
-        return current;
+        if (current.nearby(mc.player, 6)) return current;
+        // The ship may move farther than the cabin's radius while a client builds a model.
+        // Resume only if the local player never left the prior projected position.
+        var previousPose = PREVIOUS.get(mc.player);
+        return previousPose != null && previousPose.atPreviousPosition(current, mc.player) ? current : null;
     }
 
     @SubscribeEvent public static void pre(ClientTickEvent.Pre event) {

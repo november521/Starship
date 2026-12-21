@@ -22,6 +22,8 @@ public final class MotionPrediction {
         body.restore(state);
     }
 
+    public void surfaces(Footing.Sampler sampler) { body.surfaces(sampler); }
+
     public Walker.State state() { return body.state(); }
     public int pending() { return pending.size(); }
     public int latest() { return sent; }
