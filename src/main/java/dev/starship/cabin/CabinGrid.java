@@ -1,13 +1,18 @@
 package dev.starship.cabin;
 
+import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.CabinAddress;
+import dev.starship.space.cabin.CellShape;
+import dev.starship.space.cabin.Deck;
+import dev.starship.space.cabin.FluidContact;
 import dev.starship.space.cabin.SpaceSize;
 import java.util.BitSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -16,7 +21,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /** A single owner and local origin, including when two neighbouring cells live in different chunks. */
-final class CabinGrid implements AutoCloseable {
+final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.Sampler {
     final CabinEntity cabin;
     final CabinAddress address;
     final SpaceSize size;
@@ -140,8 +145,13 @@ final class CabinGrid implements AutoCloseable {
         for (int i = 0; i < columns.length; i++) {
             var column = columns[i];
             column.getBlockEntities().forEach((pos, machine) -> {
-                if (!machine.isRemoved()) machines.put(Integer.toString(size.index(cell(pos))),
-                        machine.saveWithFullMetadata(getLevel().registryAccess()));
+                if (machine.isRemoved()) return;
+                var saved = machine.saveWithFullMetadata(getLevel().registryAccess());
+                // A sleeping cabin resumes the completed half-step. Replaying progressO
+                // would shift a passenger or a load a second time after wake.
+                if (machine instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity piston)
+                    saved.putFloat("progress", piston.getProgress(1));
+                machines.put(Integer.toString(size.index(cell(pos))), saved);
             });
             if (multiple) ticks.put(Integer.toString(i), column.saveTicks());
             else data.merge(column.saveTicks());
@@ -163,9 +173,47 @@ final class CabinGrid implements AutoCloseable {
     Cell cell(BlockPos p) { return address.cell(p.getX(), p.getY(), p.getZ()); }
     BlockState getBlockState(BlockPos p) { return at(p).getBlockState(p); }
     BlockEntity getBlockEntity(BlockPos p) { return at(p).getBlockEntity(p); }
+
+    @Override public FluidContact sample(double x, double y, double z, double radius, double height) {
+        return live ? CabinFluids.sample(this, x, y, z, radius, height) : null;
+    }
+
+    /** During a push only moving faces have a direction-dependent shape. */
+    @Override public CellShape at(int x, int y, int z, CellShape cached) {
+        var c = new Cell(x, y, z);
+        var state = getBlockState(pos(c));
+        return state.is(Blocks.MOVING_PISTON) || state != cabin.blocks().getOrDefault(c, Blocks.AIR.defaultBlockState())
+                ? CabinLayout.shape(state, this, c) : cached;
+    }
+
     void mirror(BlockPos p, BlockState state) {
         if (!getLevel().isClientSide) throw new IllegalStateException("Server mirror write");
-        at(p).setBlockState(p, state, false);
+        var column = at(p);
+        column.setBlockState(p, state, false);
+        // MovingPistonBlock.newBlockEntity deliberately returns null. The ordinary client
+        // creates it by replaying a block event. Our mirror receives authoritative steps.
+        if (state.is(Blocks.MOVING_PISTON) && column.getBlockEntity(p) == null)
+            column.setBlockEntity(new net.minecraft.world.level.block.piston.PistonMovingBlockEntity(p, state));
+    }
+
+    /** Deliver the local equivalent of the inside-block part of Entity.move to occupied cells only. */
+    void touch(Box body, Entity entity) {
+        if (!live || cabin.blocks().isEmpty()) return;
+        final double eps = 1e-7;
+        int x0 = Math.max(size.minX(), (int) Math.floor(body.minX() + .5 + eps));
+        int x1 = Math.min(size.maxX(), (int) Math.floor(body.maxX() + .5 - eps));
+        int y0 = Math.max(0, (int) Math.floor(body.minY() + eps));
+        int y1 = Math.min(size.height() - 1, (int) Math.floor(body.maxY() - eps));
+        int z0 = Math.max(size.minZ(), (int) Math.floor(body.minZ() + eps));
+        int z1 = Math.min(size.maxZ(), (int) Math.floor(body.maxZ() - eps));
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) {
+            if (!live || !entity.isAlive() || entity.level() != getLevel()) return;
+            var cell = new Cell(x, y, z);
+            if (!cabin.blocks().containsKey(cell)) continue;
+            var at = pos(cell);
+            var block = getBlockState(at);
+            if (!block.isAir()) block.entityInside(getLevel(), at, entity);
+        }
     }
 
     Vec3 absolute(Point local) {
@@ -178,6 +226,7 @@ final class CabinGrid implements AutoCloseable {
     }
 
     @Override public void close() {
+        if (live) cabin.deck().fluids(null);
         live = false;
         RuntimeException failure = null;
         for (int i = columns.length - 1; i >= 0; i--) {

@@ -67,7 +67,14 @@ record CabinDelta(int entity, UUID owner, int slot, CabinPlan plan, int revision
                     var update = machine.getUpdateTag(ship.registryAccess());
                     if (!update.isEmpty() && update.sizeInBytes() <= MAX_VISUAL_BYTES) {
                         visual = update.copy();
+                        // Vanilla sends only the previous half-step for interpolation.
+                        if (machine instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity piston)
+                            visual.putFloat("starship:progress", piston.getProgress(1));
                         bytes = visual.sizeInBytes();
+                        if (bytes > MAX_VISUAL_BYTES) {
+                            visual = null;
+                            bytes = 0;
+                        }
                     }
                 }
             }

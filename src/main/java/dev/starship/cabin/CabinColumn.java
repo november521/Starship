@@ -7,6 +7,7 @@ import dev.starship.space.cabin.CabinAddress;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -77,6 +78,41 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
         data.put("BlockTicks", ticks.blocks().save(now, b -> BuiltInRegistries.BLOCK.getKey(b).toString()));
         data.put("FluidTicks", ticks.fluids().save(now, f -> BuiltInRegistries.FLUID.getKey(f).toString()));
         return data;
+    }
+
+    public boolean withinBorder(BlockPos pos) {
+        if (!ticking(pos)) return false;
+        var at = world(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        return getLevel().getWorldBorder().isWithinBounds(at.x(), at.z());
+    }
+
+    public boolean stroke(BlockPos pos, Direction direction) {
+        return withinBorder(pos) && (getLevel().isClientSide || cabin.roomForStroke(grid.cell(pos), direction));
+    }
+
+    public AABB localBounds(Entity entity) {
+        var body = cabin.body(entity);
+        if (body == null) return entity.getBoundingBox();
+        var bounds = body.bounds();
+        return new AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ())
+                .move(address.x() + .5, CabinAddress.FLOOR, address.z());
+    }
+
+    public void displace(Entity entity, Direction direction, double distance) {
+        cabin.displace(entity, direction, distance);
+    }
+
+    /** Only overwrite velocity parallel to the moving face, in the ship's axes. */
+    public void launch(Entity entity, Direction axis) {
+        var body = cabin.body(entity);
+        if (body == null) return;
+        if (entity instanceof Player) {
+            body.launch(axis.getStepX(), axis.getStepY(), axis.getStepZ());
+        } else {
+            var local = LooseCargo.rotate(entity.getDeltaMovement(), -cabin.heading());
+            var impulse = local.with(axis.getAxis(), axis.getAxisDirection().getStep());
+            entity.setDeltaMovement(LooseCargo.rotate(impulse, cabin.heading()));
+        }
     }
 
     public Point world(double x, double y, double z) { return grid.world(x, y, z); }

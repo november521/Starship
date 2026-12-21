@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.MobBucketItem;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -74,6 +76,14 @@ final class CabinInteraction {
                     }
                     var use = player.gameMode.useItemOn(player, room.level, stack, hand, result);
                     if (use != InteractionResult.PASS || player.containerMenu != player.inventoryMenu) break;
+                    if (stack.getItem() instanceof BucketItem) {
+                        // A contained mob would be cancelled by the storage population guard.
+                        if (stack.getItem() instanceof MobBucketItem) {
+                            unsupported(player);
+                            break;
+                        }
+                        if (CabinBuckets.use(player, hand, result) != InteractionResult.PASS) break;
+                    }
                 }
             });
         } finally {

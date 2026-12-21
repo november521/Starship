@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -151,7 +152,10 @@ public final class CabinEntity extends Entity {
                     || at.z() < size.minZ() - (plan().opening == null ? 0 : Gangway.EXTRA)
                     || at.y() > size.height() - 1.49) return;
         }
+        if (delta.full()) view.untrack(this);
         view.accept(layout.deck, delta);
+        var owners = CabinColumns.of(level()).occupants;
+        for (var entry : delta.members()) owners.put(entry.player(), this);
     }
 
     public boolean advanceRemote(Player player, boolean reset) { return view.advanceRemote(player, reset); }
@@ -199,6 +203,8 @@ public final class CabinEntity extends Entity {
 
     public CabinPlan plan() { return layout.plan(); }
     Deck deck() { return layout.deck; }
+    CabinGrid wetGrid() { return layout.hasFluids() ? interior.grid() : null; }
+    public boolean hasFluids() { return layout.hasFluids(); }
 
     public boolean prepareDock(ServerPlayer issuer, CabinPlan type) {
         if (type.opening == null || !ShipAccess.operate(issuer) || issuer.level() != level() || !prepare(false, type))
@@ -377,6 +383,7 @@ public final class CabinEntity extends Entity {
     private boolean attach(Member m) {
         var p = m.player;
         crew.put(p.getUUID(), m);
+        CabinColumns.of(level()).occupants.put(p.getUUID(), this);
         p.closeContainer();
         p.getAbilities().flying = false;
         p.onUpdateAbilities();
@@ -390,6 +397,7 @@ public final class CabinEntity extends Entity {
         crew.get(p.getUUID()).dig.cancel(this);
         flight.left(p.getUUID());
         crew.remove(p.getUUID());
+        CabinColumns.of(level()).occupants.remove(p.getUUID(), this);
         if (p.getUUID().equals(pilot)) {
             if (!flight.transferring()) flight.stop();
             pilot = plan().opening == null ? crew.keySet().stream().findFirst().orElse(null) : null;
@@ -451,6 +459,14 @@ public final class CabinEntity extends Entity {
 
     public double cameraDistance(Point eye, double yaw, double pitch, double distance) {
         return layout.deck.cameraDistance(eye, yaw, pitch, distance);
+    }
+
+    /** Mining always aims through pure liquid. Only an empty bucket selects sources. */
+    public Deck.Hit useTarget(Player player, float yaw, float pitch) {
+        var solid = look(player, yaw, pitch);
+        var grid = interior.grid();
+        if (grid == null || !CabinBuckets.collecting(player)) return solid;
+        return CabinBuckets.source(grid, player, yaw, pitch, solid);
     }
 
     public record Preview(Cell cell, CellShape shape, boolean placement) {
@@ -547,7 +563,8 @@ public final class CabinEntity extends Entity {
     }
 
     private void interact(ServerPlayer p, CabinInput input) {
-        var hit = look(p, input.yaw(), input.pitch());
+        var hit = input.action() == CabinInput.USE ? useTarget(p, input.yaw(), input.pitch())
+                : look(p, input.yaw(), input.pitch());
         if (!input.matches(this, hit)) return;
         var member = crew.get(p.getUUID());
         if (input.action() == CabinInput.BREAK) {
@@ -580,6 +597,46 @@ public final class CabinEntity extends Entity {
     }
 
     boolean drop(Entity item, Point location) { return drops.accept(item, location, true); }
+
+    Walker body(Entity entity) {
+        if (entity instanceof Player player) {
+            var m = crew.get(player.getUUID());
+            return m != null && m.player == player && m.departure == null ? m.body : null;
+        }
+        return drops.body(entity);
+    }
+
+    /** Reject a stroke before the first write if it would pin a crew member in the hull. */
+    boolean roomForStroke(Cell destination, Direction axis) {
+        var end = Deck.bounds(destination, 1);
+        int dx = axis.getStepX(), dy = axis.getStepY(), dz = axis.getStepZ();
+        for (var m : crew.values()) {
+            var b = m.body.bounds();
+            if (!end.intersects(b)) continue;
+            // Only the swept cells need live reads. The wall may have been installed
+            // in the same block event, before the next cache refresh.
+            double gap = switch (axis) {
+                case EAST -> end.maxX() - b.minX();
+                case WEST -> b.maxX() - end.minX();
+                case UP -> end.maxY() - b.minY();
+                case DOWN -> b.maxY() - end.minY();
+                case SOUTH -> end.maxZ() - b.minZ();
+                case NORTH -> b.maxZ() - end.minZ();
+            };
+            if (gap > 1.000001 || !m.body.clearance(layout.deck, dx, dy, dz, gap, workshop().grid)) return false;
+        }
+        return true;
+    }
+
+    void displace(Entity entity, Direction direction, double distance) {
+        var body = body(entity);
+        if (body == null || distance <= 0) return;
+        double moved = body.displace(layout.deck, direction.getStepX(), direction.getStepY(),
+                direction.getStepZ(), distance, level().getGameTime(), workshop().grid);
+        if (moved == 0) return;
+        if (entity instanceof ServerPlayer player) project(crew.get(player.getUUID()), false);
+        else drops.relocate(entity);
+    }
 
     void query(Box local, Class<?> type, Predicate<Entity> stop) {
         if (!ItemEntity.class.isAssignableFrom(type) && !net.minecraft.world.entity.ExperienceOrb.class.isAssignableFrom(type)) {
@@ -660,7 +717,8 @@ public final class CabinEntity extends Entity {
         interior.tick(!crew.isEmpty());
         // Publish the contact pose for one tick before returning control to vanilla. Otherwise the
         // client receives a later ship transform and integrates its release velocity in the same frame.
-        for (Member m : List.copyOf(crew.values())) {
+        var passengers = List.copyOf(crew.values());
+        for (Member m : passengers) {
             if (!valid(m)) leave(m.player, false);
             else if (m.departure != null) stepOff(m, m.departure);
         }
@@ -682,6 +740,12 @@ public final class CabinEntity extends Entity {
             project(m, committed);
             queuedClick(m);
             m.dig.tick(this, interior, m.yaw, m.pitch);
+        }
+        var room = workshop();
+        if (room != null && !travelling() && !committed) {
+            // A block callback can change membership or replace the very block being touched.
+            for (var m : passengers) if (m.departure == null && crew.get(m.player.getUUID()) == m)
+                room.grid.touch(m.body.bounds(), m.player);
         }
         if (crew.size() > 1 && !travelling() && !committed) contacts();
         publishCrew(committed);
@@ -707,6 +771,11 @@ public final class CabinEntity extends Entity {
     }
 
     @Override public void onRemovedFromLevel() {
+        if (level().isClientSide) view.untrack(this);
+        else {
+            var owners = CabinColumns.of(level()).occupants;
+            for (var id : crew.keySet()) owners.remove(id, this);
+        }
         for (var m : crew.values()) m.dig.cancel(this);
         CabinColumns.of(level()).docks.remove(this);
         flight.release();

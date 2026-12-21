@@ -19,6 +19,11 @@ final class CrewView {
     private int session, epoch;
     private MotionPrediction prediction;
 
+    void untrack(CabinEntity ship) {
+        var owners = CabinColumns.of(ship.level()).occupants;
+        for (var id : roster.keySet()) owners.remove(id, ship);
+    }
+
     void accept(Deck deck, CrewDelta msg) {
         if (msg.epoch() != epoch) remotes.clear();
         // Another player joining must not interrupt a walk already in progress.

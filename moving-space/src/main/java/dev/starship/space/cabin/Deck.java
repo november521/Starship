@@ -12,6 +12,7 @@ public final class Deck {
     private final SpaceSize space;
     private final ShapePages shapes;
     private final Gangway opening;
+    private FluidContact.Sampler fluids;
 
     public Deck() { this(SpaceSize.CABIN); }
 
@@ -24,6 +25,11 @@ public final class Deck {
     }
 
     public Gangway opening() { return opening; }
+
+    public void fluids(FluidContact.Sampler sampler) { fluids = sampler; }
+    FluidContact fluid(double x, double y, double z, double radius, double height) {
+        return fluids == null ? null : fluids.sample(x, y, z, radius, height);
+    }
 
     public SpaceSize size() { return space; }
     public int activePages() { return shapes.active(); }
@@ -47,6 +53,11 @@ public final class Deck {
         return shapes.get(c.x(), c.y(), c.z());
     }
 
+    @FunctionalInterface
+    public interface ContactShape {
+        CellShape at(int x, int y, int z, CellShape cached);
+    }
+
     public boolean fits(Point feet) {
         return fits(feet.x(), feet.y(), feet.z(), Walker.RADIUS, Walker.HEIGHT);
     }
@@ -65,6 +76,11 @@ public final class Deck {
      * OVERLAP is the stationary query for headroom, boarding and collision checks.
      */
     double clip(Axis axis, double x, double y, double z, double radius, double size, double distance) {
+        return clip(axis, x, y, z, radius, size, distance, null);
+    }
+
+    double clip(Axis axis, double x, double y, double z, double radius, double size, double distance,
+                ContactShape contact) {
         boolean throat = opening != null && z - radius < space.minZ() - EPS;
         double width = throat ? opening.halfWidth() : space.halfWidth();
         double ceiling = throat ? opening.height() : space.height();
@@ -84,7 +100,7 @@ public final class Deck {
         int left = floor(x0 + Math.min(0, dx) + EPS), right = floor(x1 + Math.max(0, dx) - EPS);
         int low = floor(y + Math.min(0, dy) + EPS), high = floor(y1 + Math.max(0, dy) - EPS);
         int back = floor(z0 + Math.min(0, dz) + EPS), front = floor(z1 + Math.max(0, dz) - EPS);
-        int halo = shapes.nearby(false, left, low, back, right, high, front) ? 1 : 0;
+        int halo = contact != null || shapes.nearby(false, left, low, back, right, high, front) ? 1 : 0;
         left = Math.max(space.minX(), left - halo);
         right = Math.min(space.maxX(), right + halo);
         low = Math.max(0, low - halo);
@@ -92,7 +108,8 @@ public final class Deck {
         back = Math.max(space.minZ(), back - halo);
         front = Math.min(space.maxZ(), front + halo);
         for (int j = low; j <= high; j++) for (int k = back; k <= front; k++) for (int i = left; i <= right; i++) {
-            var solid = shapes.get(i, j, k).solid();
+                var shape = shapes.get(i, j, k);
+                var solid = (contact == null ? shape : contact.at(i, j, k, shape)).solid();
             for (int n = 0; n < solid.size(); n++) {
                 var b = solid.get(n);
                 if (axis != Axis.X && (x1 <= i + b.minX() + EPS || x0 >= i + b.maxX() - EPS)) continue;

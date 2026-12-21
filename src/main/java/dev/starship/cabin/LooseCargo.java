@@ -29,6 +29,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Vanilla owns every entity. The ship only supplies a moving frame and collisions for it. */
 public final class LooseCargo {
     private final CabinEntity ship;
+    CabinEntity ship() { return ship; }
     private final Map<UUID, Slot> items = new HashMap<>();
     private final CargoIndex<UUID> contacts = new CargoIndex<>();
     private final List<CargoDelta.Mark> changes = new ArrayList<>();
@@ -119,7 +120,7 @@ public final class LooseCargo {
         index(item).put(item.getUUID(), this);
     }
 
-    private static Vec3 rotate(Vec3 motion, double yaw) {
+    static Vec3 rotate(Vec3 motion, double yaw) {
         if (yaw == 0 || (motion.x == 0 && motion.z == 0)) return motion;
         double c = Math.cos(Math.toRadians(yaw)), s = Math.sin(Math.toRadians(yaw));
         return new Vec3(motion.x * c - motion.z * s, motion.y, motion.z * c + motion.x * s);
@@ -183,6 +184,8 @@ public final class LooseCargo {
             entity.verticalCollisionBelow = false;
             release(entity.getUUID(), slot);
             items.remove(entity.getUUID());
+        } else if (ship.activeRoom() && !ship.travelling()) {
+            ship.workshop().grid.touch(body.bounds(), entity);
         }
     }
 
@@ -211,6 +214,20 @@ public final class LooseCargo {
                     }
         }
         return best == null ? place(item, origin, deck) : best;
+    }
+
+    Walker body(Entity entity) {
+        var slot = items.get(entity.getUUID());
+        return slot != null && slot.bound && slot.id == entity.getId() ? slot.body : null;
+    }
+
+    void relocate(Entity entity) {
+        var slot = items.get(entity.getUUID());
+        if (slot == null || slot.id != entity.getId()) return;
+        if (slot.contact != null) slot.contact.move(slot.body.bounds());
+        project(entity, slot.body.feet());
+        entity.setOnGround(slot.body.supported());
+        entity.hasImpulse = true;
     }
 
     void query(ServerLevel level, Box area, Predicate<Entity> stop) {

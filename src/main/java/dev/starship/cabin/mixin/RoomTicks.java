@@ -48,6 +48,8 @@ abstract class RoomTicks {
     @Inject(method = "doBlockEvent", at = @At("RETURN"))
     private void starship$event(BlockEventData event, CallbackInfoReturnable<Boolean> result) {
         var p = event.pos();
+        // Piston progress arrives as a mirror update. Replaying the entire stroke would edit the mirror twice.
+        if (event.block() instanceof net.minecraft.world.level.block.piston.PistonBaseBlock) return;
         if (!result.getReturnValueZ() || !CabinAddress.reserved(p.getX() >> 4, p.getZ() >> 4)) return;
         var column = CabinColumns.of((ServerLevel) (Object) this).at(p);
         if (column != null)

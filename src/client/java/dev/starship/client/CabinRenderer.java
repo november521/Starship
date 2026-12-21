@@ -29,6 +29,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 final class CabinRenderer extends EntityRenderer<CabinEntity> {
     private final EnumMap<CabinPlan, CabinShell> shells = new EnumMap<>(CabinPlan.class);
     private final BlockRenderDispatcher blocks;
+    private final CabinLiquids liquids = new CabinLiquids();
 
     CabinRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
@@ -51,6 +52,8 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
             var renderer = machine == null ? null : Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(machine);
             var surface = cabin.surface();
             int lightAtCell = surface == null ? inside : LightTexture.pack(surface.lightAt(cell), 0);
+            if (!state.getFluidState().isEmpty())
+                liquids.draw(cabin, cell, state, blocks, stack, buffers, lightAtCell);
             if (renderer == null || state.getRenderShape() == RenderShape.MODEL) {
                 var model = machine == null ? ModelData.EMPTY : machine.getModelData();
                 blocks.renderSingleBlock(state, stack, buffers, lightAtCell, OverlayTexture.NO_OVERLAY, model, null);

@@ -2,6 +2,7 @@ package dev.starship.smoke;
 
 import dev.starship.Starship;
 import dev.starship.cabin.MachineBench;
+import dev.starship.cabin.MechanicalChecks;
 import dev.starship.cabin.ProfileFleet;
 import dev.starship.cabin.WorkshopChecks;
 import java.io.IOException;
@@ -72,13 +73,14 @@ public final class DedicatedSmoke {
         var server = event.getServer();
         var world = server.overworld();
         try {
-            WorkshopChecks.step(world, step);
-            if (step < 330) return;
+            if (step < 330) WorkshopChecks.step(world, step);
+            else MechanicalChecks.step(world, step - 330);
+            if (step < 570) return;
             ProfileFleet.stop(world);
             world.getChunkSource().removeRegionTicket(CONTROL, new ChunkPos(0, 0), 9, 1, true);
             if (!ProfileFleet.released(world)) throw new IllegalStateException("Column leak");
             Files.writeString(Path.of("result.txt"),
-                    "PASS protected hull, bounds, owner, unknown data, dropper to hopper, deferred redstone tick, sleep and release");
+                    "PASS protected hull, bounds, owner, unknown data, dropper to hopper, deferred tick, sleep, plate contact, sticky extension/retraction, push, pin, slime launch, piston half-step and fluid tick recovery and release");
         } catch (RuntimeException failure) {
             ProfileFleet.stop(world);
             throw failure;

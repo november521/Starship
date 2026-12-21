@@ -3,6 +3,7 @@ package dev.starship.client;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinInput;
+import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
 import dev.starship.space.cabin.Deck;
@@ -13,10 +14,13 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.InteractionHand;
@@ -174,14 +178,33 @@ public final class CabinClient {
         var camera = event.getCamera();
         float scale = event.getEntityScalingFactor();
         if (ship == null || camera.getEntity() != Minecraft.getInstance().player || scale <= 0) return;
+        var eye = localCamera(ship, camera);
+        double yaw = Mth.rotLerp(camera.getPartialTickTime(), ship.yRotO, ship.heading());
+        double d = ship.cameraDistance(eye, camera.getYRot() - yaw, camera.getXRot(), event.getDistance() * scale);
+        event.setDistance((float) (d / scale));
+    }
+
+    private static Point localCamera(CabinEntity ship, Camera camera) {
         float f = camera.getPartialTickTime();
         double yaw = Mth.rotLerp(f, ship.yRotO, ship.heading());
         var pose = new Pose(Mth.lerp(f, ship.xOld, ship.getX()), Mth.lerp(f, ship.yOld, ship.getY()),
                 Mth.lerp(f, ship.zOld, ship.getZ()), yaw);
         var pos = camera.getPosition();
-        var eye = pose.local(new Point(pos.x, pos.y, pos.z));
-        double d = ship.cameraDistance(eye, camera.getYRot() - yaw, camera.getXRot(), event.getDistance() * scale);
-        event.setDistance((float) (d / scale));
+        return pose.local(new Point(pos.x, pos.y, pos.z));
+    }
+
+    /** Use the actual interpolated camera. In third person it may be above the swimmer. */
+    public static FogType liquid(Camera camera) {
+        var ship = active();
+        if (ship == null || !ship.hasFluids() || camera.getEntity() != Minecraft.getInstance().player) return null;
+        var eye = localCamera(ship, camera);
+        var c = new Cell(Mth.floor(eye.x() + .5), Mth.floor(eye.y()), Mth.floor(eye.z()));
+        var pos = ship.storage(c);
+        if (pos == null) return null;
+        var state = ship.level().getFluidState(pos);
+        if (state.isEmpty() || eye.y() - c.y() >= state.getHeight(ship.level(), pos)) return null;
+        if (state.is(FluidTags.WATER)) return FogType.WATER;
+        return state.is(FluidTags.LAVA) ? FogType.LAVA : null;
     }
 
     /** Feed the chosen cabin block to vanilla attack, pick-block and client HUD code. */
@@ -252,7 +275,11 @@ public final class CabinClient {
             else if (epoch == cabin.epoch() && Math.abs(yaw - lastYaw) < .001 && pitch == lastPitch
                     && p.tickCount % 5 != 0) return;
         }
-        var hit = action == CabinInput.MOVE || action == CabinInput.ABORT ? null : cabin.look(p, yaw, pitch);
+        var hit = switch (action) {
+            case CabinInput.MOVE, CabinInput.ABORT -> null;
+            case CabinInput.USE -> cabin.useTarget(p, yaw, pitch);
+            default -> cabin.look(p, yaw, pitch);
+        };
         if (target != null && (hit == null || !target.equals(cabin.storage(hit.block())))) return;
         PacketDistributor.sendToServer(CabinInput.of(cabin, p, sequence, keys, yaw, pitch, action, hit));
         if (action != CabinInput.MOVE) return;

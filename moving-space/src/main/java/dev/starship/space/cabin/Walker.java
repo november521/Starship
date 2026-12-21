@@ -16,6 +16,7 @@ public final class Walker {
     private double x, y, z, vx, vy, vz, size;
     private boolean supported, crouching, sprinting;
     private int jumpDelay;
+    private PistonLimit piston;
 
     public record State(Point feet, double vx, double vy, double vz, boolean supported,
                         boolean crouching, boolean sprinting, int jumpDelay) {
@@ -111,6 +112,71 @@ public final class Walker {
 
     public boolean onSupport(Deck deck) { return grounded(deck); }
 
+    /** Mechanical motion is separate from walking velocity and from the carrier transform. */
+    public void launch(int dx, int dy, int dz) {
+        switch (driveAxis(dx, dy, dz)) {
+            case X -> vx = dx;
+            case Y -> {
+                vy = dy;
+                if (dy > 0) supported = false;
+            }
+            case Z -> vz = dz;
+            default -> throw new IllegalArgumentException("Invalid impulse");
+        }
+    }
+
+    public boolean clearance(Deck deck, int dx, int dy, int dz, double distance) {
+        return clearance(deck, dx, dy, dz, distance, null);
+    }
+
+    public boolean clearance(Deck deck, int dx, int dy, int dz, double distance, Deck.ContactShape contact) {
+        var axis = driveAxis(dx, dy, dz);
+        if (!(distance >= 0 && Double.isFinite(distance))) throw new IllegalArgumentException("Bad displacement");
+        var requested = (dx + dy + dz) * distance;
+        return Math.abs(deck.clip(axis, x, y, z, radius, size, requested, contact) - requested) <= EPS;
+    }
+
+    public double displace(Deck deck, int dx, int dy, int dz, double distance, long gameTime) {
+        return displace(deck, dx, dy, dz, distance, gameTime, null);
+    }
+
+    public double displace(Deck deck, int dx, int dy, int dz, double distance, long gameTime,
+                           Deck.ContactShape contact) {
+        var axis = driveAxis(dx, dy, dz);
+        if (!(distance >= 0 && Double.isFinite(distance))) throw new IllegalArgumentException("Bad displacement");
+        if (piston == null) piston = new PistonLimit();
+        double delta = piston.clip(axis, (dx + dy + dz) * distance, gameTime);
+        if (Math.abs(delta) <= 1e-5) return 0;
+        double moved = deck.clip(axis, x, y, z, radius, size, delta, contact);
+        if (dx != 0) x += moved;
+        else if (dy != 0) y += moved;
+        else z += moved;
+        supported = grounded(deck);
+        return moved;
+    }
+
+    private static Axis driveAxis(int dx, int dy, int dz) {
+        if (Math.abs((long) dx) + Math.abs((long) dy) + Math.abs((long) dz) != 1)
+            throw new IllegalArgumentException("Not a unit direction");
+        return dx != 0 ? Axis.X : dy != 0 ? Axis.Y : Axis.Z;
+    }
+
+    private static final class PistonLimit {
+        private long last;
+        private final double[] totals = new double[3];
+
+        double clip(Axis axis, double delta, long gameTime) {
+            if (last != gameTime) {
+                java.util.Arrays.fill(totals, 0);
+                last = gameTime;
+            }
+            int i = axis.ordinal();
+            double old = totals[i];
+            totals[i] = Math.clamp(old + delta, -.51, .51);
+            return totals[i] - old;
+        }
+    }
+
     private boolean grounded(Deck deck) {
         return vy <= 0 && (y <= EPS || clip(deck, Axis.Y, -1e-5) > -EPS);
     }
@@ -149,6 +215,13 @@ public final class Walker {
         boolean jumping = (keys & JUMP) != 0;
         if (!jumping) jumpDelay = 0;
         if (jumpDelay > 0) jumpDelay--;
+        if (!item) {
+            var fluid = deck.fluid(x, y, z, radius, size);
+            if (fluid != null) {
+                wade(deck, keys, yaw, fluid);
+                return;
+            }
+        }
         boolean launch = jumping && supported && jumpDelay == 0;
         double drag = supported ? GROUND_DRAG : AIR_DRAG;
         steer(keys, yaw, launch, wasCrouching);
@@ -173,6 +246,46 @@ public final class Walker {
         if (vx == 0 && vz == 0) sprinting = false;
         supported = grounded(deck);
         vy = supported ? 0 : (vy - .08) * .98;
+    }
+
+    /** Upright movement. Flow acts in deck coordinates and is replayed by client prediction. */
+    private void wade(Deck deck, int keys, double yaw, FluidContact fluid) {
+        int side = bit(keys, LEFT) - bit(keys, RIGHT);
+        int forward = bit(keys, FORWARD) - bit(keys, BACK);
+        sprinting = (keys & SPRINT) != 0 && forward > 0 && !crouching;
+        double a = Math.toRadians(yaw), s = Math.sin(a), c = Math.cos(a);
+        double input = side != 0 && forward != 0 ? Math.sqrt(.5) : .98;
+        vx += fluid.x() + (side * c - forward * s) * input * .02;
+        vz += fluid.z() + (forward * c + side * s) * input * .02;
+        vy += fluid.y();
+        boolean shallow = fluid.depth() <= .4;
+        if ((keys & JUMP) != 0) {
+            if (!supported || !shallow) vy += .04;
+            else if (jumpDelay == 0) {
+                vy = .42;
+                jumpDelay = 10;
+            }
+        }
+        if ((keys & SNEAK) != 0) vy -= .04;
+        boolean descending = vy <= 0;
+        double up = clip(deck, Axis.Y, vy);
+        y += up;
+        if (Math.abs(up - vy) > EPS) vy = 0;
+        supported = grounded(deck);
+        double ax = vx, az = vz;
+        if (vx != 0 || vz != 0) horizontal(deck);
+        boolean blocked = Math.abs(ax - vx) > EPS || Math.abs(az - vz) > EPS;
+        double drag = fluid.lava() ? .5 : sprinting ? .9 : .8;
+        vx = residual(vx * drag);
+        vz = residual(vz * drag);
+        vy *= fluid.lava() && !shallow ? .5 : .8;
+        if (!sprinting && (!fluid.lava() || shallow))
+            vy = descending && Math.abs(vy - .005) < .003 ? -.003 : vy - .005;
+        if (fluid.lava()) vy -= .02;
+        if (blocked && deck.fits(x + vx, y + .6 - up + vy, z + vz, radius, size)
+                && deck.fluid(x + vx, y + .6 - up + vy, z + vz, radius, size) == null) vy = .3;
+        supported = grounded(deck);
+        if (supported) vy = 0;
     }
 
     private void steer(int keys, double yaw, boolean launch, boolean wasCrouching) {

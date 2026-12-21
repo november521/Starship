@@ -62,7 +62,8 @@ public final class CabinMenus {
     /** Only a validated interaction may project its own storage address through the real border. */
     public static boolean withinBorder(net.minecraft.world.level.border.WorldBorder border, BlockPos pos) {
         var scope = CURRENT.get();
-        if (scope == null || scope.grid.getLevel().getWorldBorder() != border || !scope.grid.ticking(pos))
+        if (scope == null || scope.grid.getLevel().getWorldBorder() != border
+                || !scope.grid.ticking(pos) && !CabinBuckets.support(scope.player, scope.grid, pos))
             return false;
         var world = scope.grid.world(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         return border.isWithinBounds(world.x(), world.z());

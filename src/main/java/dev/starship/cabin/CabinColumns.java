@@ -22,6 +22,7 @@ public final class CabinColumns {
     private final ConcurrentMap<Long, CabinColumn> active = new ConcurrentHashMap<>();
     final DockIndex docks = new DockIndex();
     final java.util.Map<java.util.UUID, LooseCargo> cargo = new java.util.HashMap<>();
+    final java.util.Map<java.util.UUID, CabinEntity> occupants = new java.util.HashMap<>();
     private volatile EmptyLevelChunk missing;
 
     public static CabinColumns of(Level level) { return ((Host) level).starship$columns(); }

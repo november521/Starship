@@ -44,6 +44,8 @@ final class CabinLayout {
         deck = new Deck(plan.size, plan.opening);
     }
     private final Map<Cell, BlockState> cells = new HashMap<>();
+    private int wet;
+    boolean hasFluids() { return wet != 0; }
     final Map<Cell, BlockState> view = Collections.unmodifiableMap(cells);
 
     static BlockState material(ItemStack stack) {
@@ -93,6 +95,11 @@ final class CabinLayout {
         var pos = grid == null ? BlockPos.ZERO : grid.pos(cell);
         var collision = state.getCollisionShape(level, pos);
         var outline = state.getShape(level, pos);
+        // Fluids take part in a bucket's source ray, never in the solid-block attack ray.
+        if (outline.isEmpty() && !state.getFluidState().isEmpty()) {
+            if (collision.isEmpty()) return CellShape.EMPTY;
+            return new CellShape(boxes(collision), List.of());
+        }
         if (collision == Shapes.block() && outline == collision) return CellShape.FULL;
         var solid = boxes(collision);
         var selection = outline == collision ? solid : boxes(outline);
@@ -118,6 +125,10 @@ final class CabinLayout {
         if (previous == state && (state.isAir() || grid == null)) return false;
         var next = shape(state, grid, cell);
         if (previous == state && next.equals(deck.shape(cell))) return false;
+        if (previous.getFluidState().isEmpty() != state.getFluidState().isEmpty()) {
+            wet += state.getFluidState().isEmpty() ? -1 : 1;
+            deck.fluids(wet == 0 ? null : grid);
+        }
         if (state.isAir()) cells.remove(cell);
         else cells.put(cell, state);
         deck.set(cell, next);
@@ -126,6 +137,7 @@ final class CabinLayout {
 
     void rebuild(CabinGrid grid) {
         cells.forEach((c, state) -> deck.set(c, shape(state, grid, c)));
+        deck.fluids(hasFluids() ? grid : null);
     }
 
     CompoundTag save() {
@@ -137,6 +149,8 @@ final class CabinLayout {
     void clear() {
         cells.keySet().forEach(c -> deck.set(c, 0));
         cells.clear();
+        wet = 0;
+        deck.fluids(null);
     }
 
     boolean load(CompoundTag data) {
