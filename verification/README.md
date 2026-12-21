@@ -45,6 +45,18 @@ python verification/verify_motion.py build/flight-evidence
 
 在根目录执行 `gradlew -Psmoke -Pg0=mining runClient`，检查 `build/smoke-mining/result.txt` 与同目录的 `mining-aim.png`、`mining-orbit.png`、`mining-burst.png`、`mining-scatter.png`。要核对碎片和声音出现的具体时刻，见[四组按键复测](../benchmarks/README.md#挖掘行为对照)。`verify_mining.py` 只用 Python 标准库。
 
+## 容器掉落与坐垫
+
+`spill` 可以单独运行。测试读取原版生成物品实体时的位置、速度和物品组件，核对投影及第一步移动。分别检查移动中拆满箱、两次拒绝放置、双箱只拆一半、木桶和漏斗、潜影盒保留内容，以及踩下压力板触发的拆桶回调。输出里背包数量和甲板余量分开统计。原版随机拆分的堆数每次会变。
+
+`seats` 和 `seats-reload` 依次运行，两次使用同一个测试目录。先在 `build/smoke-seats/mods` 放入与当前游戏版本匹配的机械动力及其所需依赖。本次使用 NeoForge 版机械动力 6.0.10。检查生成前后被拦截、占用查询、转弯、拆座、坐着放置和开箱、转移、重登，以及离舰后普通坐垫的存档。每次重跑重登测试前重新运行 `seats`，因为测试会在末尾离舰。
+
+```powershell
+.\gradlew.bat -Psmoke -Pg0=spill runClient
+.\gradlew.bat -Psmoke -Pg0=seats runClient
+.\gradlew.bat -Psmoke -Pg0=seats-reload runClient
+```
+
 ## 专服和两名玩家
 
 `tools/verify-crew.ps1` 启动仅本机可连的隔离测试服务器，输出目录为 `build/crew-check-日期-时间`。它使用两个白名单测试账号，本机离线登录，关闭游戏飞行许可，端口动态分配。脚本会依次启动两份游戏客户端。请勿对外开放这个测试实例。
@@ -53,6 +65,8 @@ python verification/verify_motion.py build/flight-evidence
 .\tools\verify-crew.ps1 -Offline
 python verification/verify_link.py build/crew-check-日期-时间
 ```
+
+若要加测双人坐垫，给 `build/server-crew/mods`、`build/smoke-pilot/mods` 和 `build/smoke-mate/mods` 放入相同版本的机械动力及依赖。额外阶段会让一人坐下，另一人也右键同一块坐垫，确认乘客仍是第一人，再拆掉坐垫并验证两端都能恢复站立。未加载机械动力时会跳过这个阶段。
 
 先跑双人动作、破坏和推挤。两人同时挖黑曜石再依次松手，随后抢挖一块钻石矿，再让一人挖石头、另一人只旁观。检查每名玩家只有一轮 64 片的破碎效果和一次破坏声音请求。最后跑 13,712 个可编辑方块的机库。按服务端游戏刻区分初次填充、静止、绕飞、每 5 刻改一格、每 5 刻改 48 格、绕飞剩余段。更换材质的两个阶段分别执行 20 次。两个客户端都要看到单块修改、整片修改和全部 48 格最终材质。
 

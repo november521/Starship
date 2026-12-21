@@ -1,6 +1,6 @@
 # 星舰架构与开发约定
 
-**适用范围**　星舰 0.1.0-alpha.9，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+**适用范围**　星舰 0.1.0-alpha.20，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
 
 一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
 
@@ -16,6 +16,8 @@
 | 舱内行走和装修 | [Walker](../core/src/main/java/dev/starship/core/interior/Walker.java) 与 [Interior](../core/src/main/java/dev/starship/core/interior/Interior.java) | 乘员占位、跳跃净空、中央过道与编辑冷却 |
 | G0 随动、支撑和建造 | [MovingSpace](../moving-space/README.md) 与 [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) | 在舱与支撑分离、视线、半砖、旧包、转向与断线 |
 | G0 机器和转移 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) 与 [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java) | 库存唯一性、会话关停、区块释放、名单冻结、只提交一次 |
+| G0 容器和掉落物 | [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java)、[LooseCargo](../src/main/java/dev/starship/cabin/LooseCargo.java) | 保留原版物品实体、生成位置和速度，碰撞使用更新后的方块形状，放置预测不能注册真实机器 |
+| G0 固定坐垫 | [CabinSeat](../src/main/java/dev/starship/cabin/CabinSeat.java)、[CreateSeat](../src/main/java/dev/starship/cabin/create/CreateSeat.java)、[SeatSave](../src/main/java/dev/starship/cabin/create/SeatSave.java) | 实体注册和乘坐前分别验证，座位占用、骑乘高度与下座交给机械动力，存档保留安全站位 |
 | 世界、区块、视线和权限 | [ShipSpace](../src/main/java/dev/starship/platform/ShipSpace.java) 与 [ShipAccess](../src/main/java/dev/starship/platform/ShipAccess.java) | 世界边界、未加载区块、命令和发包两条入口 |
 | 生成、挂载与实体生命周期 | [Starship](../src/main/java/dev/starship/Starship.java)、[ShipCommands](../src/main/java/dev/starship/command/ShipCommands.java)、[ShipEntity](../src/main/java/dev/starship/ship/ShipEntity.java) | 实机生成、离舰、多人驾驶权、实体重新加载 |
 | 网络与同步 | [ShipProtocol](../src/main/java/dev/starship/network/ShipProtocol.java) 与 [ShipTracker](../src/main/java/dev/starship/ship/ShipTracker.java) | 旧协议、带宽、恶意或过期输入、后来加入的观察者 |

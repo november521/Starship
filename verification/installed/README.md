@@ -6,7 +6,7 @@
 
 ```powershell
 .\gradlew.bat build
-$jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.19.jar'
+$jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.20.jar'
 .\gradlew.bat -p verification/installed -Psample=trial1 $jar runServer runClient
 ```
 
@@ -27,10 +27,10 @@ $jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.19.jar'
 .\gradlew.bat -Psmoke -Pg0=decklab runClient
 python verification/package_deck.py
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath build/smoke-decklab/Starship-Deck-Lab.zip).Hash.ToLowerInvariant()
-.\gradlew.bat -p verification/installed -Psample=trial1deck -PdeckCheck -PdeckMining -PdeckFlight "-PdeckHash=$hash" $jar runClient
+.\gradlew.bat -p verification/installed -Psample=trial1deck -PdeckCheck -PdeckMining -PdeckFlight -PdeckCargo "-PdeckHash=$hash" $jar runClient
 ```
 
-使用 `-PdeckMining` 会通过游戏按键放置和打碎石头。探针核对客户端与服务端的方块状态，统计 64 片新地形粒子，并对比 `installed-fragments.png` 与 `installed-clear.png` 的画面中心。石块碎片须实际遮住后方的浅色地板，中心区域绿色通道变暗超过 32 级的像素比例须大于 5%。加入 `-PdeckFlight` 还会双击空格，在船转弯时检查客户端和服务器都认可飞行、悬停和落地。单测旧版地图时可去掉这两个参数。
+使用 `-PdeckMining` 会通过游戏按键放置和打碎石头。探针核对客户端与服务端的方块状态，统计 64 片新地形粒子，并对比 `installed-fragments.png` 与 `installed-clear.png` 的画面中心。石块碎片须实际遮住后方的浅色地板，中心区域绿色通道变暗超过 32 级的像素比例须大于 5%。加入 `-PdeckFlight` 还会双击空格，在船转弯时检查客户端和服务器都认可飞行、悬停和落地。加上 `-PdeckCargo` 会实测空箱放置、填满首尾两格、破坏和 128 颗钻石守恒，同时保存 `installed-spill.png`。当测试模组名包含 `create` 时，还会放置机械动力坐垫，检查真实右键、两端转弯时的边界、乘客距离、Shift 起身和 `installed-seat.png`。单测旧版地图时可去掉这三个参数。
 
 指定 `-PprobeNeo=21.1.268` 可切换验收工程的 NeoForge 版本。用 `-PprobeMods=sodium,iris,sable,create,aero,sound` 可额外加载项目根目录 `build/compat` 下同名的六个 JAR。这里只接受本地文件名，每次检查都会创建新实例。探针不会到玩家目录查找模组。Iris 按默认配置启动，光影包需要单独验证。
 
