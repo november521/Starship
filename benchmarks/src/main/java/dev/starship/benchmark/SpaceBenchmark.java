@@ -33,8 +33,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class SpaceBenchmark {
     private static final Chamber chamber = new Chamber();
     private static final boolean CARGO = Boolean.getBoolean("spacebenchmark.cargo");
-    private static CargoComparison cargo;
-    private static volatile String cargoResult;
+    private static final boolean MECHANICS = Boolean.getBoolean("spacebenchmark.mechanics");
+    private static RoomExperiment experiment;
+    private static volatile String result;
     private static final boolean DIG = Boolean.getBoolean("spacebenchmark.dig");
     private static final boolean QUICK = Boolean.getBoolean("spacebenchmark.quick");
     private static final int WARM = QUICK ? 120 : 400;
@@ -57,8 +58,8 @@ public final class SpaceBenchmark {
     }
 
     @SubscribeEvent public static void afterTick(ServerTickEvent.Post event) {
-        if (CARGO && cargo != null && cargoResult == null)
-            cargoResult = cargo.step(event.getServer().overworld(), chamber);
+        if (experiment != null && result == null)
+            result = experiment.step(event.getServer().overworld(), chamber);
         if (stage == 1) chamber.sampleShift();
         if (stage == 2) chamber.sampleAngle();
         if (recording && start != 0 && nt < ticks.length) ticks[nt++] = System.nanoTime() - start;
@@ -171,16 +172,30 @@ public final class SpaceBenchmark {
                 mc.options.hideGui = true;
             }
             case 160 -> {
+                if (Chamber.ENGINE.equals("sable")) {
+                    try {
+                        Object dispatcher = Class.forName("dev.ryanhcode.sable.sublevel.render.SubLevelRenderer")
+                                .getMethod("getDispatcher").invoke(null);
+                        Files.writeString(Path.of("renderer.txt"), dispatcher.getClass().getName() + "\n");
+                    } catch (ReflectiveOperationException error) {
+                        throw new IllegalStateException("Unable to identify active Sable renderer", error);
+                    }
+                }
                 p.setYRot(0);
                 p.setXRot(0);
                 screenshot = true;
             }
         }
         if (time < 180) return;
-        if (CARGO) {
-            if (time == 180) server.submit(() -> { cargo = new CargoComparison(); }).join();
-            if (cargoResult != null) {
-                Files.writeString(Path.of("result.txt"), cargoResult);
+        if (CARGO || MECHANICS) {
+            if (time == 180) {
+                var id = p.getUUID();
+                server.submit(() -> {
+                    experiment = CARGO ? new CargoComparison() : new MechanicalComparison(id);
+                }).join();
+            }
+            if (result != null) {
+                Files.writeString(Path.of("result.txt"), result);
                 mc.stop();
             }
             return;

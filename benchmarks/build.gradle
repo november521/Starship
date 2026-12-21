@@ -18,7 +18,8 @@ def sourceJar = providers.gradleProperty("subject")
 def fast = providers.gradleProperty("quick").isPresent()
 def digging = providers.gradleProperty("dig").isPresent()
 def cargo = providers.gradleProperty("cargo").isPresent()
-if (digging && cargo) throw new GradleException("Select one test at a time")
+def mechanics = providers.gradleProperty("mechanics").isPresent()
+if ([digging, cargo, mechanics].count(true) > 1) throw new GradleException("Select one test at a time")
 neoForge {
     version = '21.1.248'
     runs {
@@ -30,6 +31,7 @@ neoForge {
             systemProperty 'spacebenchmark.quick', fast.toString()
             systemProperty 'spacebenchmark.dig', digging.toString()
             systemProperty 'spacebenchmark.cargo', cargo.toString()
+            systemProperty 'spacebenchmark.mechanics', mechanics.toString()
         }
     }
     mods { spacebenchmark { sourceSet sourceSets.main } }

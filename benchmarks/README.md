@@ -53,3 +53,19 @@ python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/meas
 1. 在漏斗上方投入 7 个绿宝石，在半砖上方释放 13 个金锭，在浮冰上给一个铜锭每刻 0.05 格的水平速度。检查漏斗内外物品总量，记录吸入时间、铜锭速度比和拆半砖后的落差。接触行为单独记录。PASS 只表示数量守恒、实体身份及拾取查询通过。
 2. 清理测试设备，在 128 个相邻格中心各放一个不会被玩家拾取、不会因重力下落的原版物品。先在主世界确认能查到全部 128 个实体。每组用原版 `getEntitiesOfClass` 对本地每格查询 4 次，每次验证只返回期望的那个原生对象。
 3. 在集成服务端每刻结束时运行一批 512 次查询。预热 40 批后记录 160 批。每个样本的 81,920 次查询都要核验通过。输出 `cargo.txt`、`queries.csv`、`result.txt` 和运行环境信息。每个 CSV 样本是整批查询、循环与身份检查的耗时。只用于比较这个固定查询负载，不能换算成整刻或帧率。
+
+## 机关与水流对照
+
+三次独立启动。请在新样本目录中运行，区别于上方的计时试验。
+
+```powershell
+.\gradlew.bat -p benchmarks -Pmechanics -Pengine=starship -Psample=mA '-Psubject=../build/libs/starship-0.1.0-alpha.15.jar' runClient
+.\gradlew.bat -p benchmarks -Pmechanics -Pengine=sable -Psample=mB '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pmechanics -Pengine=terrain -Psample=mV runClient
+python benchmarks/mechanics.py benchmarks/build/measure-mA benchmarks/build/measure-mB benchmarks/build/measure-mV
+```
+
+- 每组都在相同的 13,712 格静止房间运行。把脚底换算到压力板所在方块的底面中心，起始偏差必须小于 0.02 格。只有这一处比较局部起点。机械位移均使用实体的主世界坐标减去它的起点，保留船体自然微动造成的误差。
+- 时间以集成服务端观测刻计。第 0 刻生成机关和水源，4 刻投入两组铜锭，19 刻检查脚下石板、灯、木板上的物品和水面。启动架空一格的蜂蜜块活塞，30 刻断电并收走水源，46 刻检查收回后的货物，移除脚下石板。55 刻启动推石英块的活塞，逐刻记录推人过程，76 刻断电，95 刻再次检查。
+- 第 95 刻重新注水并搭好水道。在原站位四周围起 3 × 3 格、两格深的水池，覆盖活塞推人后的不同落脚位置。保留原站位，不对玩家做额外传送。138 刻各向静水池和水道释放 7 个零初速铜锭。再过 20、55、100 刻检查玩家眼睛、物品浮力及水平漂移。每组 7 个铜锭均在检查后移除，木板上的一组专门用于检查松开开关。
+- `result.txt` 的 PASS 覆盖房间完整性和三组运动货物数量。运行 `mechanics.py` 复核样本身份、环境、记录完整性、起点、开关状态、活塞目标格、水格数、玩家位置是否在池中和浸水状态，并打印各组位移。位移存在差异时保留原始数字。对比时不要把 PASS 解释成所有细节与原版完全相同。

@@ -214,6 +214,24 @@ final class Chamber {
         return stored.getFirst().offset(15, 2, 32 + depth);
     }
 
+    /** Compare feet with the bottom centre of target(-2). World origins differ between engines. */
+    Vec3 offsetFromPlate(net.minecraft.world.entity.player.Player player) {
+        Vec3 feet = player.position();
+        try {
+            if (body instanceof Entity ship) {
+                // Cell x=0 is centred on the starship origin. Cell z=0 starts at it.
+                if (ship.getYRot() != 0) throw new IllegalStateException("Unexpected heading");
+                return feet.subtract(ship.getX(), ship.getY() + 1, ship.getZ() - 1.5);
+            }
+            if (body != null) {
+                var pose = logicalPose.invoke(body);
+                var inverse = pose.getClass().getMethod("transformPositionInverse", Vec3.class);
+                feet = (Vec3) inverse.invoke(pose, feet);
+            }
+            return feet.subtract(Vec3.atBottomCenterOf(target(-2).below()));
+        } catch (ReflectiveOperationException error) { throw new IllegalStateException(error); }
+    }
+
     void verify(ServerLevel level) {
         for (int i = 0; i < cells.size(); i++) {
             var pos = stored.get(i);

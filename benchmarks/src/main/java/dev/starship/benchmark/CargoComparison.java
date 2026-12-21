@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
 /** Same local block addresses, native item identities and vanilla entity queries on all subjects. */
-final class CargoComparison {
+final class CargoComparison implements RoomExperiment {
     private static final int ITEMS = 128, REPEAT = 4, WARM = 40, SAMPLES = 160;
     private final ItemEntity[] items = new ItemEntity[ITEMS];
     private final AABB[] areas = new AABB[ITEMS];
@@ -72,7 +72,7 @@ final class CargoComparison {
         if (sample >= 0) times[sample] = duration;
     }
 
-    String step(ServerLevel level, Chamber chamber) {
+    @Override public String step(ServerLevel level, Chamber chamber) {
         int t = elapsed++;
         var hopper = chamber.target(-5).offset(-4, -1, 0);
         var ice = chamber.target(-5).offset(4, -1, 0);
