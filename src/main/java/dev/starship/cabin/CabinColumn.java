@@ -20,6 +20,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -166,9 +167,30 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
     @Override public BlockState getBlockState(BlockPos p) {
         if (grid.prediction != null) {
             var state = grid.prediction.get(p);
-            if (state != null) return state;
+            if (state != null) return state.state();
         }
         return super.getBlockState(p);
+    }
+
+    @Override public BlockEntity getBlockEntity(BlockPos pos, EntityCreationType creation) {
+        var predicted = grid.prediction == null ? null : grid.prediction.get(pos);
+        if (predicted != null && (predicted.machine() != null || !predicted.state().hasBlockEntity()))
+            return predicted.machine();
+        return super.getBlockEntity(pos, creation);
+    }
+
+    /** Vanilla may request a block entity immediately to apply the placed stack's components.
+     * Keep it in the same temporary view as its block. Only a server update may install a ticker.
+     */
+    @Override public void addAndRegisterBlockEntity(BlockEntity machine) {
+        var pos = machine.getBlockPos();
+        var predicted = grid.prediction == null ? null : grid.prediction.get(pos);
+        if (predicted == null) {
+            super.addAndRegisterBlockEntity(machine);
+            return;
+        }
+        machine.setLevel(getLevel());
+        grid.prediction.put(pos, new CabinGrid.Predicted(predicted.state(), machine));
     }
 
     @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos p) {
@@ -180,7 +202,9 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
         if (grid.prediction != null) {
             var old = getBlockState(p);
             if (old == state) return null;
-            grid.prediction.put(p.immutable(), state);
+            var previous = grid.prediction.get(p);
+            var machine = previous != null && old.is(state.getBlock()) ? previous.machine() : null;
+            grid.prediction.put(p.immutable(), new CabinGrid.Predicted(state, machine));
             return old;
         }
         if (!getLevel().isClientSide && !state.isAir()) {

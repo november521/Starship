@@ -27,7 +27,8 @@ final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.
     final SpaceSize size;
     final BitSet dirty = new BitSet();
     // One native client prediction, discarded before returning to the game. The mirror remains authoritative.
-    java.util.Map<BlockPos, BlockState> prediction;
+    record Predicted(BlockState state, BlockEntity machine) {}
+    java.util.Map<BlockPos, Predicted> prediction;
     private final CabinColumn[] columns;
     private final int minX, minZ, width;
     private boolean live;

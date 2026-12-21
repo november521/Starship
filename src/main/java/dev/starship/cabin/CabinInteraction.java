@@ -54,6 +54,13 @@ public final class CabinInteraction {
         }
     }
 
+    /** ServerPlayer.startRiding immediately sends a teleport including the rider's current yaw. */
+    static void worldFacing(ServerPlayer player) {
+        var view = CURRENT.get();
+        if (view != null && view.player == player && view.localAngles)
+            player.setYRot(Mth.wrapDegrees(player.getYRot() + view.grid.cabin.heading()));
+    }
+
     static Direction face(Deck.Hit hit) {
         var to = hit.adjacent();
         var from = hit.block();
@@ -104,7 +111,7 @@ public final class CabinInteraction {
     public static InteractionResult item(Player player, InteractionHand hand, Supplier<InteractionResult> original) {
         var ship = CabinEntity.current(player);
         if (ship == null) return original.get();
-        if (ship.travelling() || player.isPassenger()
+        if (ship.travelling() || player.isPassenger() && !ship.seated(player)
                 || player instanceof ServerPlayer server && (!ShipAccess.aboard(server) || !ship.nearby(server, 2))
                 || !ship.prepareUse())
             return InteractionResult.FAIL;

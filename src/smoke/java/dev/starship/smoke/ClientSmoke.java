@@ -266,6 +266,7 @@ public final class ClientSmoke {
         boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
         String scenario = System.getProperty("starship.g0", "");
         boolean dock = scenario.startsWith("dock");
+        boolean seatReload = scenario.equals("seats-reload");
         boolean fluidReload = scenario.equals("fluids-reload");
         boolean cargoReload = scenario.equals("cargo-reload");
         boolean dockReload = scenario.equals("dock-rejoin");
@@ -284,8 +285,8 @@ public final class ClientSmoke {
         }
         check(++elapsed < (cabinTest ? 48000 : 3400), "timed out " + mc.screen);
         if (testWorld == null && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
-            if (fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
-                testWorld = fluidReload ? FluidSmoke.reopen(mc) : cargoReload ? CargoSmoke.reopen(mc) : dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
+            if (seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
+                testWorld = seatReload ? SeatSmoke.reopen(mc) : fluidReload ? FluidSmoke.reopen(mc) : cargoReload ? CargoSmoke.reopen(mc) : dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
                         : machineReload ? MachineSmoke.reopen(mc) : CabinSmoke.reopen(mc);
                 return;
             }
@@ -293,7 +294,7 @@ public final class ClientSmoke {
             return;
         }
         var p = mc.player;
-        if ((fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
+        if ((seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
             check(elapsed < 1500, "test reload timed out on " + mc.screen);
             if (elapsed % 100 == 0) System.out.println("G0 reload screen " + mc.screen);
             // Only the fresh, named fixture in build/smoke. Exercise vanilla's non-destructive backup path.
@@ -355,6 +356,14 @@ public final class ClientSmoke {
             }
             if ("cargo".equals(scenario) || cargoReload) {
                 CargoSmoke.step(mc, cargoReload);
+                return;
+            }
+            if ("spill".equals(scenario)) {
+                SpillSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("seats".equals(scenario) || seatReload) {
+                SeatSmoke.step(mc, ++tick, seatReload);
                 return;
             }
             if ("mining".equals(scenario) || "modmining".equals(scenario)) {

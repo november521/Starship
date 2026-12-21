@@ -3,6 +3,7 @@ package dev.starship;
 import dev.starship.command.ShipCommands;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinColumns;
+import dev.starship.cabin.CabinSeat;
 import dev.starship.cabin.CabinInput;
 import dev.starship.cabin.CrewReturn;
 import dev.starship.cabin.DockIndex;
@@ -52,6 +53,7 @@ public final class Starship {
         bus.addListener(CruiseProtocol::register);
         bus.addListener(CabinInput::register);
         NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
+        NeoForge.EVENT_BUS.addListener(CabinSeat::onMount);
         NeoForge.EVENT_BUS.addListener(CrewReturn::login);
         NeoForge.EVENT_BUS.addListener(Starship::onToss);
         NeoForge.EVENT_BUS.addListener(Starship::onPlayerTick);
@@ -72,7 +74,7 @@ public final class Starship {
             var cabin = CabinEntity.current(p);
             if (cabin == null) DockIndex.sample(p);
             // Player.doTick only sees terrain. Restore the deck contact for native game mode and movement.
-            else CabinEntity.applyFooting(p, cabin.supported(p));
+            else if (!p.isPassenger()) CabinEntity.applyFooting(p, cabin.supported(p));
         }
     }
 

@@ -20,7 +20,7 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
     private static final Type<CrewDelta> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "crew"));
     private static final StreamCodec<FriendlyByteBuf, CrewDelta> CODEC = StreamCodec.of(CrewDelta::write, CrewDelta::read);
 
-    record Entry(UUID player, int session, int ack, boolean pilot, float yaw, float pitch, Walker.State state) {}
+    record Entry(UUID player, int session, int ack, boolean pilot, float yaw, float pitch, Walker.State state, CabinSeat.Link seat) {}
 
     @Override public Type<CrewDelta> type() { return TYPE; }
 
@@ -38,11 +38,14 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
             var s = entry.state;
             int flags = (s.supported() ? 1 : 0) | (s.crouching() ? 2 : 0) | (s.sprinting() ? 4 : 0);
             if (entry.pilot) flags |= 16;
+            if (entry.seat != null) flags |= 32;
             if (s.vx() != 0 || s.vy() != 0 || s.vz() != 0) flags |= 8;
             buf.writeUUID(entry.player).writeInt(entry.session).writeVarInt(entry.ack).writeFloat(entry.yaw).writeFloat(entry.pitch);
             buf.writeDouble(s.feet().x()).writeDouble(s.feet().y()).writeDouble(s.feet().z());
             buf.writeByte(flags).writeByte(s.jumpDelay());
             if ((flags & 8) != 0) buf.writeDouble(s.vx()).writeDouble(s.vy()).writeDouble(s.vz());
+            if (entry.seat != null)
+                buf.writeVarInt(entry.seat.id()).writeVarInt(SpaceSize.HANGAR.index(entry.seat.cell()));
         }
     }
 
@@ -62,14 +65,20 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
             int flags = buf.readUnsignedByte(), delay = buf.readUnsignedByte();
             boolean moving = (flags & 8) != 0;
             double x = moving ? buf.readDouble() : 0, y = moving ? buf.readDouble() : 0, z = moving ? buf.readDouble() : 0;
+            CabinSeat.Link seat = null;
+            if ((flags & 32) != 0) {
+                int vehicle = buf.readVarInt(), cell = buf.readVarInt();
+                if (cell < 0 || cell >= SpaceSize.HANGAR.volume()) throw new DecoderException("Invalid seat address");
+                seat = new CabinSeat.Link(vehicle, SpaceSize.HANGAR.cell(cell));
+            }
             if (session == 0 || ack < 0 || !Float.isFinite(yaw) || !(Math.abs(pitch) <= 90)
-                    || delay > 10 || (flags & ~31) != 0
+                    || delay > 10 || (flags & ~63) != 0
                     || !(Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
                     && Math.abs(feet.x()) <= SpaceSize.HANGAR.halfWidth() && feet.y() >= -1e-6
                     && feet.y() <= SpaceSize.HANGAR.height() - 1.49 && feet.z() >= SpaceSize.HANGAR.minZ() - dev.starship.space.cabin.Gangway.EXTRA && feet.z() <= SpaceSize.HANGAR.halfLength()))
                 throw new DecoderException("Invalid crew pose");
             members.add(new Entry(player, session, ack, (flags & 16) != 0, yaw, pitch, new Walker.State(feet, x, y, z,
-                    (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, delay)));
+                    (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, delay), seat));
         }
         return new CrewDelta(entity, ship, epoch, full, List.copyOf(members));
     }

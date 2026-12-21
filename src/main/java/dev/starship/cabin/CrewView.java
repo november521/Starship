@@ -82,6 +82,13 @@ final class CrewView {
         return entry != null && entry.pilot();
     }
 
+    CabinSeat.Link mount(Player player) {
+        var entry = roster.get(player.getUUID());
+        var link = entry == null ? null : entry.seat();
+        var vehicle = player.getVehicle();
+        return link != null && vehicle instanceof CabinSeat.Vehicle && link.id() == vehicle.getId() ? link : null;
+    }
+
     int session(Player p) {
         var entry = roster.get(p.getUUID());
         return entry == null ? 0 : entry.session();

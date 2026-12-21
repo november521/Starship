@@ -55,6 +55,7 @@ class DistributionTest {
             assertTrue(metadata.contains("modId=\"starship\""));
             assertTrue(metadata.contains("starship.client.mixins.json"));
             assertTrue(metadata.contains("starship.create.mixins.json"));
+            assertTrue(metadata.contains("starship.seats.mixins.json"));
             assertTrue(read(jar, "starship.create.mixins.json").contains("CabinKinetics"));
             assertTrue(metadata.contains("starship.cabin.mixins.json"));
             assertTrue(metadata.contains("白昼号"));
@@ -65,11 +66,11 @@ class DistributionTest {
 
     @Test void everyDeclaredMixinClassIsPackaged() throws IOException {
         try (var jar = new JarFile(System.getProperty("starship.jar"))) {
-            for (String config : Set.of("cabin", "client", "create")) {
+            for (String config : Set.of("cabin", "client", "create", "seats")) {
                 var file = "starship." + config + ".mixins.json";
                 var json = JsonParser.parseString(read(jar, file)).getAsJsonObject();
                 var directory = json.get("package").getAsString().replace('.', '/') + "/";
-                var entries = json.getAsJsonArray(config.equals("cabin") ? "mixins" : "client");
+                var entries = json.getAsJsonArray(json.has("mixins") ? "mixins" : "client");
                 assertFalse(entries.isEmpty(), file);
                 for (var name : entries) {
                     String path = directory + name.getAsString() + ".class";

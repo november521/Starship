@@ -16,6 +16,8 @@ def demoCheck = providers.gradleProperty("demoCheck").isPresent()
 def deckCheck = providers.gradleProperty("deckCheck").isPresent()
 def deckMining = providers.gradleProperty("deckMining").isPresent()
 def deckFlight = providers.gradleProperty("deckFlight").isPresent()
+def deckCargo = providers.gradleProperty("deckCargo").isPresent()
+if (deckCargo && !deckFlight) throw new GradleException("Use -PdeckCargo with -PdeckFlight")
 if (deckFlight && !deckMining) throw new GradleException("Use -PdeckFlight with -PdeckMining")
 if (deckMining && !deckCheck) throw new GradleException("Use -PdeckMining with -PdeckCheck")
 // Explicit, local test-only additions. Never scan the player's mod folder or include them in a build.
@@ -123,6 +125,10 @@ soundCategory_master:0.0
                     if (deckCheck) task.systemProperty('probe.deck', 'true')
                     if (deckMining) task.systemProperty('probe.deckMining', 'true')
                     if (deckFlight) task.systemProperty('probe.deckFlight', 'true')
+                    if (deckCargo) {
+                        task.systemProperty('probe.deckCargo', 'true')
+                        if (probeMods.contains('create')) task.systemProperty('probe.deckSeats', 'true')
+                    }
                     def world = "HangarCheck-" + System.currentTimeMillis()
                     def out = new File(dest, "saves/" + world)
                     if (!out.mkdirs()) throw new GradleException('Not a fresh test world')

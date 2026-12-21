@@ -41,6 +41,9 @@ final class CrewClient {
     private static String feedback;
     private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing, watching, pushing;
     private static boolean sawRemoteCrack;
+    private static int seatTicks, riding;
+    private static double seatError;
+    private static boolean stood;
     private static final Cell TARGET = new Cell(0, 0, 1);
     private static Point previous, previousOther;
     private static double maxOtherStep, maxOtherRise;
@@ -263,6 +266,27 @@ final class CrewClient {
                 }
             }
         }
+        if (phase == 8 && command.equals("SIT")) {
+            var deck = CabinEntity.current(p);
+            if (deck == null || !deck.blocks().containsKey(TARGET)) return;
+            if (++seatTicks == 12 && !MATE) FreedomSmoke.use(mc, deck, TARGET, .15);
+            var rider = MATE ? mc.level.players().stream().filter(q -> q != p && deck.contains(q)).findFirst().orElseThrow() : p;
+            var vehicle = rider.getVehicle();
+            if (vehicle == null && riding == 0) return;
+            check(vehicle != null && (!MATE || !p.isPassenger()), "seat stolen");
+            if (++riding == 20 && MATE) FreedomSmoke.use(mc, deck, TARGET, .15);
+            if (riding >= 12) {
+                var anchor = deck.pose().world(new Point(TARGET.x(), TARGET.y(), TARGET.z() + .5));
+                seatError = Math.max(seatError, Math.sqrt(vehicle.distanceToSqr(anchor.x(), anchor.y(), anchor.z())));
+                check(seatError < .002 && rider.distanceToSqr(vehicle) < 1, "chair drift " + seatError);
+            }
+            if (riding == 60) note("SEATED");
+        }
+        if (phase == 8 && command.equals("UNSEAT") && !stood && ship != null && !ship.blocks().containsKey(TARGET)
+                && mc.level.players().stream().noneMatch(q -> ship.contains(q) && q.isPassenger())) {
+            stood = true;
+            note("STOOD");
+        }
         if (phase == 8 && command.equals("HANGAR") && ship != null && ship.blocks().size() == HangarLink.SIZE) {
             var first = ship.blocks().get(HangarLink.patch(0));
             var last = ship.blocks().get(HangarLink.patch(47));
@@ -281,6 +305,7 @@ final class CrewClient {
         if (phase == 9 && command.equals("FINISH")) {
             var result = "PASS " + NAME + " " + feedback + " cracks=2->1->0 contestedRemoval=1 wallPush=settled hangar=13712 single+bulk=observed samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
                     + " maxOtherStep=" + maxOtherStep + " maxOtherRise=" + maxOtherRise
+                    + (stood ? " seatSamples=" + riding + " seatError=" + seatError : "")
                     + " firstStep=" + firstStep + " maxStep=" + maxStep + " legSamples=" + legs + " crouchSamples=" + crouches
                     + " airborneSamples=" + jumps + " maxReplayError=" + trackingError + " delayed=" + DELAY.count
                     + (MATE ? " delayMs=" + DELAY.min + ".." + DELAY.max + " batches=" + DELAY.batches + " largest=" + DELAY.longest

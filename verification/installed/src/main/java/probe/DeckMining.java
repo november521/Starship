@@ -148,9 +148,10 @@ final class DeckMining {
             case 125 -> {
                 check(!player.getAbilities().flying && player.onGround() && Math.abs(player.getY() - floor) < .01,
                         "Did not land on deck");
-                player.connection.sendCommand("starship g0 stop");
+                if (!DeckCargo.ENABLED) player.connection.sendCommand("starship g0 stop");
             }
         }
+        if (DeckCargo.ENABLED && tick >= 130) DeckCargo.tick(mc, tick - 130, target);
     }
 
     private DeckMining() {}

@@ -114,14 +114,14 @@ public final class ClientCheck {
         }
         if (tick == 145) shot = "installed-workshop";
         if (DECK_MINING && tick >= 169) DeckMining.tick(mc, tick - 169);
-        int finish = DECK_FLIGHT ? 310 : DECK_MINING ? 249 : 190;
-        int expected = DECK_FLIGHT ? 7 : DECK_MINING ? 6 : 2;
+        int finish = DeckCargo.SEATS ? 496 : DeckCargo.ENABLED ? 378 : DECK_FLIGHT ? 310 : DECK_MINING ? 249 : 190;
+        int expected = DeckCargo.SEATS ? 9 : DeckCargo.ENABLED ? 8 : DECK_FLIGHT ? 7 : DECK_MINING ? 6 : 2;
         if (tick >= finish && captured == expected) {
             var server = mc.getSingleplayerServer();
             server.submit(() -> supplies(server.overworld(), true)).join();
             Files.writeString(Path.of("result.txt"), "PASS installed JAR with deck lab, new profile, 24 raw copper, "
                     + "iron pickaxe, 32 stone, 12 torches, 4 coal, orbit and stop "
-                    + (DECK_MINING ? DeckMining.report() : "") + hash);
+                    + (DECK_MINING ? DeckMining.report() : "") + (DeckCargo.ENABLED ? DeckCargo.report() : "") + hash);
             mc.stop();
         }
     }
@@ -147,7 +147,16 @@ public final class ClientCheck {
     @SubscribeEvent(priority = EventPriority.LOWEST) public static void after(ClientTickEvent.Post e) throws IOException {
         var mc = Minecraft.getInstance();
         if (elapsed == 0) org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
-        check(++elapsed < 2400, "timeout " + mc.screen);
+        // A minimized Windows launch can report a 1x1 framebuffer even though the probe
+        // requested 1280x720. Restore the hidden render target before taking any samples.
+        var window = mc.getWindow();
+        if (!created && (window.getWidth() <= 1 || window.getHeight() <= 1)) {
+            window.setWidth(1280);
+            window.setHeight(720);
+            mc.resizeDisplay();
+        }
+        check(++elapsed < 2400, "timeout " + mc.screen + " captured=" + captured
+                + " at " + window.getWidth() + "x" + window.getHeight());
         var options = mc.options;
         if (!created && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             created = true;

@@ -28,7 +28,8 @@ final class CrewServer {
     private static final Cell BARRIER = new Cell(2, 0, -2);
     private static double maxOffset, displaced, worstStep;
     private static int teamContacts, enabledContacts, sharedChecks;
-    private static boolean watching;
+    private static boolean watching, seatRemoved;
+    private static int seatRequests;
     private static double lastX = 1;
     private static CabinEntity ship;
     private static HangarLink link;
@@ -132,7 +133,8 @@ final class CrewServer {
                     + " exactPilotPoses=" + pilotPath.size() + " exactMatePoses=" + matePath.size()
                     + " airborne=" + jumps + " crouched=" + crouches + " sprint=" + sprints + " releaseTick=" + release
                     + " nativePushVectors=4 ignoredTeamContacts=" + teamContacts + " contacts=" + enabledContacts
-                    + " pushed=" + displaced + " maxPushedStep=" + worstStep;
+                    + " pushed=" + displaced + " maxPushedStep=" + worstStep
+                    + (seatRemoved ? " Create occupied seat retained first rider, rival clicks=" + seatRequests : "");
             Files.writeString(Path.of("result.txt"), result);
             System.out.println(result);
             active = false;
@@ -279,19 +281,58 @@ final class CrewServer {
                             && Math.abs(Double.parseDouble(report[2]) - x) < .001, "push prediction did not settle");
                     player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
                     player.getInventory().clearContent();
-                    ship.leave(player, true);
                 }
-                ship.discard();
-                release = ticks;
-                link = new HangarLink(pilot, mate);
-                signal("HANGAR");
+                var cushion = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(
+                        net.minecraft.resources.ResourceLocation.parse("create:orange_seat"));
+                if (cushion.isPresent()) {
+                    check(level.setBlockAndUpdate(ship.storage(TARGET), cushion.get().defaultBlockState()), "seat");
+                    check(ship.control(pilot, "orbit"), "seat turn");
+                    net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(CrewServer::seatUse);
+                    signal("SIT");
+                } else {
+                    hangar(pilot, mate);
+                    signal("HANGAR");
+                }
             }
             case 9 -> {
+                if (link == null) {
+                    check(age < 320 && ship.contains(pilot) && ship.contains(mate), "lost seated crew");
+                    if (!seatRemoved) {
+                        if (!response(pilot).equals("SEATED") || !response(mate).equals("SEATED")) return;
+                        var vehicle = pilot.getVehicle();
+                        check(seatRequests > 0 && vehicle != null && !mate.isPassenger() && vehicle.hasPassenger(pilot)
+                                && level.getEntitiesOfClass(vehicle.getClass(), new AABB(ship.storage(TARGET))).size() == 1,
+                                "duplicate seat or missing rival click, attempts=" + seatRequests);
+                        check(level.destroyBlock(ship.storage(TARGET), false), "occupied seat removal");
+                        seatRemoved = true;
+                        Files.writeString(PHASE, "UNSEAT");
+                        return;
+                    }
+                    if (!response(pilot).equals("STOOD") || !response(mate).equals("STOOD")) return;
+                    check(!pilot.isPassenger() && !mate.isPassenger(), "detached seat survived");
+                    hangar(pilot, mate);
+                    age = 0;
+                    Files.writeString(PHASE, "HANGAR");
+                    return;
+                }
                 if (!link.step(age)) return;
                 check(response(pilot).equals("UPDATED") && response(mate).equals("UPDATED"), "edits not observed");
                 signal("FINISH");
             }
         }
+    }
+
+    private static void seatUse(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        if (stage == 9 && link == null && event.getEntity().getGameProfile().getName().equals("G0Mate")
+                && event.getPos().equals(ship.storage(TARGET))) seatRequests++;
+    }
+
+    private static void hangar(ServerPlayer pilot, ServerPlayer mate) {
+        ship.leave(pilot, true);
+        ship.leave(mate, true);
+        ship.discard();
+        release = ticks;
+        link = new HangarLink(pilot, mate);
     }
 
     private CrewServer() {}

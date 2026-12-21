@@ -47,6 +47,8 @@ public final class CabinColumns {
         if (column != null && (entity instanceof ItemEntity || entity instanceof net.minecraft.world.entity.ExperienceOrb)) {
             var local = column.address.local(entity.getX(), entity.getY(), entity.getZ());
             if (!column.cabin.drop(entity, local)) event.setCanceled(true);
+        } else if (column != null && entity instanceof CabinSeat.Vehicle mount) {
+            if (!CabinSeat.attach(column, entity, mount)) event.setCanceled(true);
         } else {
             // Storage coordinates must never acquire their own population or terrain tickets.
             event.setCanceled(true);

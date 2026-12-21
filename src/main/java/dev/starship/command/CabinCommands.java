@@ -39,11 +39,11 @@ final class CabinCommands {
 
     private static int run(CommandSourceStack source, String action) throws CommandSyntaxException {
         ServerPlayer p = source.getPlayerOrException();
-        if (!ShipAccess.operate(p) || p.isPassenger()) {
+        var ship = CabinEntity.current(p);
+        if (!ShipAccess.operate(p) || p.isPassenger() && (ship == null || !ship.seated(p))) {
             source.sendFailure(Component.translatable("starship.creative"));
             return 0;
         }
-        var ship = CabinEntity.current(p);
         var level = p.serverLevel();
         boolean success;
         if (ship == null && (action.equals("dock") || action.equals("dock_hangar"))) {

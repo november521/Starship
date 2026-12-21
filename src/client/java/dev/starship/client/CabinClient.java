@@ -87,7 +87,7 @@ public final class CabinClient {
     public static CabinEntity active() {
         var mc = Minecraft.getInstance();
         if (current == null || current.isRemoved() || mc.player == null || current.level() != mc.level
-                || mc.player.isPassenger() || !current.contains(mc.player))
+                || !current.contains(mc.player) || mc.player.isPassenger() && !current.seated(mc.player))
             return null;
         if (current.nearby(mc.player, 6)) return current;
         // The ship may move farther than the cabin's radius while a client builds a model.
@@ -107,7 +107,7 @@ public final class CabinClient {
         hover = null;
         lastPose = null;
         previous = -1;
-        if (mc.player != null && mc.level != null && !mc.player.isPassenger()) {
+        if (mc.player != null && mc.level != null) {
             for (var cabin : TRACKED) {
                 if (cabin.level() == mc.level && cabin.contains(mc.player)) { current = cabin; break; }
             }
@@ -116,7 +116,7 @@ public final class CabinClient {
 
     @SubscribeEvent public static void movement(MovementInputUpdateEvent event) {
         var cabin = active();
-        if (cabin == null || event.getEntity() != Minecraft.getInstance().player) return;
+        if (cabin == null || event.getEntity() != Minecraft.getInstance().player || event.getEntity().isPassenger()) return;
         // Preserve keyboard, controller and mod input for LocalPlayer.aiStep, including double taps.
         if (!event.getEntity().getAbilities().flying && !cabin.standingFits(event.getEntity()))
             event.getInput().shiftKeyDown = true;
@@ -134,8 +134,11 @@ public final class CabinClient {
             ship.expireRemovals(mc.player);
             ship.cargo.project(ship);
             for (var other : mc.level.players()) {
-                if (other == mc.player || other.isPassenger() || !ship.contains(other)) continue;
-                project(ship, other);
+                if (!ship.contains(other)) continue;
+                if (other.isPassenger()) {
+                    PREVIOUS.remove(other);
+                    ship.carryRider(other);
+                } else if (other != mc.player) project(ship, other);
             }
         }
         var cabin = active();
@@ -148,7 +151,7 @@ public final class CabinClient {
             p.yRotO += turn;
         }
         send(cabin, CabinInput.MOVE);
-        project(cabin, p);
+        if (!p.isPassenger()) project(cabin, p);
         lastPose = pose;
     }
 
@@ -283,7 +286,8 @@ public final class CabinClient {
             var state = cabin.motion(p);
             boolean moving = keys != 0 || previous != 0 || !state.supported() || state.sprinting()
                     || state.crouching() || state.vx() != 0 || state.vy() != 0 || state.vz() != 0 || state.jumpDelay() != 0;
-            if (moving) sequence = cabin.predict(p, keys, yaw);
+            // A rider still aims and acknowledges transfers, but does not take walking steps.
+            if (moving && !p.isPassenger()) sequence = cabin.predict(p, keys, yaw);
             else if (epoch == cabin.epoch() && Math.abs(yaw - lastYaw) < .001 && pitch == lastPitch
                     && p.tickCount % 5 != 0) return false;
         }

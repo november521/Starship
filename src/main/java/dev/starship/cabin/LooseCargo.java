@@ -40,9 +40,13 @@ public final class LooseCargo {
         CargoIndex<UUID>.Entry contact;
         Point sent;
         int id;
+        float velocityYaw;
         boolean bound, orb;
         int checked = -1;
-        Slot(Walker body) { this.body = body; }
+        Slot(Walker body, float velocityYaw) {
+            this.body = body;
+            this.velocityYaw = velocityYaw;
+        }
     }
 
     LooseCargo(CabinEntity ship) { this.ship = ship; }
@@ -83,8 +87,7 @@ public final class LooseCargo {
         return cargo.ship.workshop().pos(cell);
     }
 
-    void toss(ItemEntity item, Walker player, double eyeHeight) {
-        var feet = player.feet();
+    void toss(ItemEntity item, Point feet, double eyeHeight) {
         accept(item, new Point(feet.x(), feet.y() + eyeHeight - .3, feet.z()), false);
     }
 
@@ -93,11 +96,13 @@ public final class LooseCargo {
         if (!supported(item) || item.level() != ship.level() || index(item).containsKey(item.getUUID())) return false;
         var deck = ship.deck();
         var body = place(item, position, deck);
-        if (fromStorage) item.setDeltaMovement(rotate(item.getDeltaMovement(), ship.heading()));
-        var slot = new Slot(body);
+        var slot = new Slot(body, ship.heading());
+        if (fromStorage) item.setDeltaMovement(rotate(item.getDeltaMovement(), slot.velocityYaw));
         items.put(item.getUUID(), slot);
         bind(slot, item);
-        recheck(slot, item, deck);
+        // Containers spill inside onRemove, before the old collision shape leaves the deck.
+        // Preserve every native spawn offset. The first cargo tick checks the published shape.
+        if (!fromStorage) recheck(slot, item, deck);
         project(item, slot.body.feet());
         return true;
     }
@@ -265,7 +270,7 @@ public final class LooseCargo {
         start = committed || before == null ? end : before;
         if (empty()) return;
         var level = (ServerLevel) ship.level();
-        double turn = Math.IEEEremainder(end.yaw() - start.yaw(), 360);
+        float yaw = ship.heading();
         var deck = ship.deck();
         items.entrySet().removeIf(entry -> {
             var key = entry.getKey();
@@ -283,7 +288,12 @@ public final class LooseCargo {
             }
             recheck(slot, item, deck);
             var local = slot.body.feet();
-            if (turn != 0) item.setDeltaMovement(rotate(item.getDeltaMovement(), turn));
+            // A queued click or pressure plate can spawn items after the hull has turned.
+            // Their initial velocity is already in this frame. Only carry older velocities.
+            if (slot.velocityYaw != yaw) {
+                item.setDeltaMovement(rotate(item.getDeltaMovement(), yaw - (double) slot.velocityYaw));
+                slot.velocityYaw = yaw;
+            }
             project(item, local);
             if (committed || !local.equals(slot.sent)) {
                 changes.add(new CargoDelta.Mark(slot.id, key, slot.orb, local));
@@ -322,7 +332,7 @@ public final class LooseCargo {
             Point point = CabinEntity.decode(tag.getCompound(key));
             if (Math.abs(point.x()) <= size.halfWidth() && point.y() >= 0 && point.y() <= size.height()
                     && point.z() >= size.minZ() - Gangway.EXTRA && point.z() <= size.halfLength())
-                items.put(UUID.fromString(key), new Slot(Walker.item(point)));
+                items.put(UUID.fromString(key), new Slot(Walker.item(point), ship.heading()));
         }
     }
 }
