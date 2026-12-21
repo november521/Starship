@@ -14,9 +14,11 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 [从试验舱到第一次生存远航](docs/g0-to-first-voyage.md)列出了当前能完成的操作、两套舰船系统的区别和后续验收点。
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.15.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.16.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
 
-**Alpha.15 活塞、压力板和水流**　进入 G0 机库，踩压力板点灯，试着用黏性活塞和蜂蜜块运货。也可以在绕行时用水桶给水道注水，观察漂浮的物品，跳进水池上浮。见[验收步骤和 Sable 对照](docs/g0-13-acceptance.md)。
+**Alpha.16 机库改建**　在转弯时改造长墙和地板、装窗户、点海晶灯，检查漏斗输送时地板是否稳定。固定舰壳共用模型，简单材质替换只上传改动面。见[上舰步骤与局部更新验证](docs/g0-14-acceptance.md)。
+
+**活塞、压力板和水流**　进入 G0 机库，踩压力板点灯，试着用黏性活塞和蜂蜜块运货。也可以在绕行时用水桶给水道注水，观察漂浮的物品，跳进水池上浮。见[验收步骤和 Sable 对照](docs/g0-13-acceptance.md)。
 
 **乘员推挤与物品出舱**　用 Q 把物品扔到舱里的台阶上，拆掉台阶，观察物品落到甲板。再对准敞开的舱口向外扔，物品会离舰。两名船员在狭窄空间里会相互推开。见[手测步骤和实测边界](docs/g0-12-acceptance.md)。
 
@@ -126,6 +128,8 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 | `.\gradlew.bat build` | 编译全部源集，运行核心与平台测试，检查实际 JAR。模组产物位于 `build/libs` |
 | `.\gradlew.bat runClient` | 启动普通开发客户端 |
 | `.\gradlew.bat -Psmoke runClient` | 在 `build/smoke` 创建独立客户端和新的超平坦世界，发包模拟驾驶及装修，截图并退出。通过时 `result.txt` 以 `PASS` 开头 |
+
+要验证实际安装文件，可按[独立成品验收工程](verification/installed/README.md)运行。它会从隔离的 `mods` 目录加载指定文件，核对路径、摘要、命令和实体，并分别在客户端与专用服务器中检查启动。巨构对照的装载与复核方法见[基准测试工程](benchmarks/README.md)。
 
 Linux 使用 `bash ./gradlew` 替代 `.\gradlew.bat`。测试报告位于各项目的 `build/reports/tests/test/index.html`。自动试飞覆盖生成、登舰、装修、转向、爬升、步行、实体 NBT 保存和读取、巡航制动、受阻到站、长途转移、离舰与移除。仍需单独检查真实键鼠、重进世界和多人连接。
 
