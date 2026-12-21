@@ -1,9 +1,18 @@
 // Opt-in client integration test. Never add these classes to the main source set.
 def smokeDir = layout.buildDirectory.dir('smoke')
+def reviewName = providers.gradleProperty('modelViews').getOrElse('')
+if (reviewName && !(reviewName ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException('Invalid modelViews name')
 neoForge.mods.starship.sourceSet(sourceSets.smoke)
 neoForge.runs.client {
     gameDirectory = smokeDir
     systemProperty 'starship.smoke', 'true'
+    systemProperty 'starship.modelViews', reviewName
+    systemProperty 'starship.fullHull', providers.gradleProperty('fullHull').getOrElse('false')
+    if (reviewName) {
+        systemProperty 'starship.keepTrim', providers.gradleProperty('keepTrim').getOrElse('false')
+        systemProperty 'starship.skipCover', providers.gradleProperty('skipCover').getOrElse('false')
+        systemProperty 'starship.frozenDisplayTick', providers.gradleProperty('displayTick').getOrElse('0')
+    }
     programArguments.addAll('--width', '1280', '--height', '720')
 }
 tasks.named('runClient') {

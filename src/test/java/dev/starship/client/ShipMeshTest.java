@@ -1,6 +1,7 @@
 package dev.starship.client;
 
 import dev.starship.core.design.DaylightSpec;
+import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import java.io.ByteArrayInputStream;
@@ -85,7 +86,7 @@ class ShipMeshTest {
             var parts = Stream.concat(mesh.solid().stream(), mesh.glass().stream()).toList();
             assertEquals(19, parts.size());
             assertFalse(mesh.glass().isEmpty());
-            assertEquals(10024, parts.stream().mapToInt(p -> p.indices().length / 4).sum());
+            assertEquals(10024, parts.stream().mapToInt(ShipMeshTest::triangleCount).sum());
             for (var part : parts) {
                 float[] v = part.vertices();
                 for (int i = 0; i < v.length; i += 6) {
@@ -95,6 +96,120 @@ class ShipMeshTest {
                 }
             }
         }
+    }
+
+    private static int triangleCount(ShipMesh.Part part) {
+        int count = 0;
+        var indices = part.indices();
+        for (int i = 0; i < indices.length; i += 4) count += indices[i + 2] == indices[i + 3] ? 1 : 2;
+        return count;
+    }
+
+    @Test void gungnirEnvelopeAndRuntimeMeshBudget() throws IOException {
+        try (var raw = getClass().getResourceAsStream("/assets/starship/models/gungnir.bin.gz")) {
+            assertNotNull(raw);
+            var mesh = HullMesh.read(raw);
+            var hull = GungnirSpec.INSTANCE.hull();
+            var parts = Stream.concat(mesh.solid().stream(), mesh.glass().stream()).toList();
+            int[] totals = new int[5];
+            assertFalse(mesh.glass().isEmpty());
+            assertTrue(parts.size() < 2300);
+            for (var part : parts) {
+                totals[part.deck()] += part.size();
+                assertTrue(contains(hull, part.minX(), part.minY(), part.minZ()));
+                assertTrue(contains(hull, part.maxX(), part.maxY(), part.maxZ()));
+                float[] v = part.vertices();
+                for (int i = 0; i < v.length; i += 5) {
+                    assertTrue(contains(hull, v[i], v[i + 1], v[i + 2]));
+                    assertTrue(part.distanceSquared(v[i], v[i + 1], v[i + 2]) == 0);
+                    assertTrue(v[i + 3] >= 0 && v[i + 3] <= 1 && v[i + 4] >= 0 && v[i + 4] <= 1);
+                }
+                for (int i = 0; i < part.planes().length; i += 4) {
+                    var p = part.planes();
+                    assertEquals(1, p[i]*p[i] + p[i+1]*p[i+1] + p[i+2]*p[i+2], 1e-5);
+                }
+            }
+            for (int total : totals) assertTrue(total > 1000);
+            assertTrue(totals[0] <= 39_000);
+            assertTrue(java.util.Arrays.stream(totals).sum() <= 78_000);
+            assertTrue(mesh.solid().stream().anyMatch(p -> p.tier() == 2));
+            assertTrue(mesh.glass().stream().anyMatch(p -> p.deck() == 4));
+        }
+    }
+
+    @Test void opticalEffectsStayInsideTheirHousingForAWholeCycle() throws IOException {
+        try (var raw = getClass().getResourceAsStream("/assets/starship/models/gungnir.bin.gz")) {
+            var mesh = HullMesh.read(raw);
+            var moving = Stream.concat(mesh.solid().stream(), mesh.glass().stream())
+                    .filter(b -> b.motion() != null).toList();
+            assertEquals(3, moving.size());
+            assertEquals(2, moving.stream().filter(b -> b.motion() == HullMotion.ORRERY).count());
+            assertEquals(1, moving.stream().filter(b -> b.motion() == HullMotion.PLASMA).count());
+            for (var b : moving) {
+                var motion = b.motion();
+                assertEquals(0, Math.sin(motion.angle(HullMotion.PERIOD)), 1e-5);
+                float[] v = b.vertices();
+                for (int tick = 0; tick < HullMotion.PERIOD; tick += 13) {
+                    float a = motion.angle(tick);
+                    for (int i = 0; i < v.length; i += 5) {
+                        double depth = v[i+2] - motion.pivot;
+                        double x = v[i] * Math.cos(a) + depth * Math.sin(a);
+                        double z = -v[i] * Math.sin(a) + depth * Math.cos(a) + motion.pivot;
+                        assertTrue(b.minX() <= x && x <= b.maxX());
+                        assertTrue(b.minZ() <= z && z <= b.maxZ());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void enclosedDeckAndBoundaryViews() {
+        assertEquals(1, HullView.compartment(0, 10.12f, -11.5f));
+        assertEquals(2, HullView.compartment(1, 3.12f, 9));
+        assertEquals(3, HullView.compartment(-2, -1.88f, -29));
+        assertEquals(4, HullView.compartment(0, -8.88f, -22));
+        assertEquals(0, HullView.compartment(0, -10.5f, -22));
+        assertEquals(0, HullView.compartment(4.49f, 3.12f, 9));
+        assertEquals(0, HullView.compartment(0, 16f, -11.5f));
+    }
+
+    private static ByteArrayInputStream tinyHull(int flags, int count, int faceFlags, int alpha,
+                                                  int x, boolean degenerate, boolean extra) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(new GZIPOutputStream(bytes))) {
+            out.writeInt(0x474E5232);
+            out.writeShort(1);
+            out.writeByte(flags);
+            out.writeShort(count);
+            out.writeByte(faceFlags);
+            for (int i = 0; i < 4; i++) {
+                out.writeShort(x + (i == 1 || i == 2 ? 512 : 0));
+                out.writeShort(i > 1 && !degenerate ? 512 : 0);
+                out.writeShort(0);
+                out.writeInt(0x66554400 | alpha);
+            }
+            if (extra) out.writeByte(1);
+        }
+        return new ByteArrayInputStream(bytes.toByteArray());
+    }
+
+    @Test void hullCodecRejectsInvalidBatchesSurfacesAndOutOfRangeCoordinates() throws IOException {
+        var mesh = HullMesh.read(tinyHull(0, 1, 1, 255, 0, false, false));
+        assertEquals(0xff665544, mesh.solid().getFirst().colors()[0]);
+        assertTrue(mesh.solid().getFirst().lit(0));
+        assertEquals(1, mesh.solid().getFirst().planes()[2]);
+        for (int flags : new int[]{5, 7, 24, 65, 129, 192, 32}) {
+            assertThrows(IOException.class, () -> HullMesh.read(tinyHull(flags, 1, 0, 255, 0, false, false)));
+        }
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 0, 0, 255, 0, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 2, 0, 255, 0, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 1, 0, 255, 16384, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 1, 0, 255, 0, true, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 1, 4, 255, 0, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 1, 2, 255, 0, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(0, 1, 0, 255, 0, false, true)));
+        assertThrows(IOException.class, () -> HullMesh.read(tinyHull(32, 1, 0, 0, 0, false, false)));
+        assertThrows(IOException.class, () -> HullMesh.read(triangle(3, 0, 2, false)));
     }
 
     private static ByteArrayInputStream triangle(int count, float x, int lastIndex, boolean extra) throws IOException {

@@ -42,7 +42,10 @@ public record DeckPlan(Box floorSlab, Box walkingArea, Box buildArea, Box aisle,
     }
 
     public boolean accepts(Cell cell) {
-        Box block = cell.bounds(floor());
+        return accepts(cell.bounds(floor()));
+    }
+
+    boolean accepts(Box block) {
         if (!buildArea.contains(block) || aisle.intersects(block)
                 || playerBox(entry).intersects(block) || playerBox(helm).intersects(block)) return false;
         for (Box fixture : furniture) {

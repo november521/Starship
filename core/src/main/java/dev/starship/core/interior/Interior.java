@@ -26,7 +26,7 @@ public final class Interior {
 
     public void restore(Map<Cell, String> saved) {
         for (var entry : saved.entrySet()) {
-            if (!spec.deck().accepts(entry.getKey()) || !spec.palette().contains(entry.getValue())) {
+            if (!spec.accepts(entry.getKey()) || !spec.palette().contains(entry.getValue())) {
                 throw new IllegalArgumentException("Invalid decoration at " + entry.getKey());
             }
         }
@@ -35,7 +35,7 @@ public final class Interior {
 
     public Result place(Cell cell, String id, Predicate<Box> occupied) {
         if (!spec.palette().contains(id)) return Result.UNSUPPORTED;
-        if (!spec.deck().accepts(cell) || blocks.containsKey(cell) || occupied.test(cell.bounds(spec.deck().floor()))) {
+        if (!spec.accepts(cell) || blocks.containsKey(cell) || occupied.test(cell.bounds(spec.deck().floor()))) {
             return Result.BLOCKED;
         }
         var next = new LinkedHashMap<>(blocks);
@@ -54,8 +54,11 @@ public final class Interior {
 
     public boolean clear(Point feet) {
         Box body = DeckPlan.playerBox(feet);
-        if (!spec.deck().walkingArea().contains(body)) return false;
-        for (Box fixture : spec.deck().furniture()) {
+        int index = spec.levelAt(feet.y());
+        if (index < 0) return false;
+        var deck = spec.decks().get(index);
+        if (!deck.walkingArea().contains(body)) return false;
+        for (Box fixture : deck.furniture()) {
             if (body.intersects(fixture)) return false;
         }
         if (blocks.isEmpty()) return true;
@@ -64,9 +67,10 @@ public final class Interior {
         double floor = spec.deck().floor();
         int x0 = (int) Math.floor(body.minX() + 0.5);
         int z0 = (int) Math.floor(body.minZ());
+        int bottom = (int) (deck.floor() - floor);
         for (int x = x0; x < body.maxX() + 0.5; x++) {
-            // This prototype has one walkable floor. Do not strand a jumping rider over a block.
-            for (int y = 0; y < body.maxY() - floor; y++) {
+            // Keep the landing column clear during a jump, but only on this deck.
+            for (int y = bottom; y < body.maxY() - floor; y++) {
                 for (int z = z0; z < body.maxZ(); z++) {
                     if (blocks.containsKey(new Cell(x, y, z))) return false;
                 }

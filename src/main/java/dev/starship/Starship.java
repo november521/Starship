@@ -2,6 +2,8 @@ package dev.starship;
 
 import dev.starship.command.ShipCommands;
 import dev.starship.core.design.DaylightSpec;
+import dev.starship.core.design.GungnirSpec;
+import dev.starship.core.design.ShipSpec;
 import dev.starship.cruise.CruiseDrive;
 import dev.starship.network.CruiseProtocol;
 import dev.starship.network.ShipProtocol;
@@ -21,18 +23,24 @@ public final class Starship {
     public static final String ID = "starship";
     private static final DeferredRegister<EntityType<?>> TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
     public static final DeferredHolder<EntityType<?>, EntityType<ShipEntity>> DAYLIGHT =
-            TYPES.register("daylight", () -> EntityType.Builder.<ShipEntity>of(
-                    (type, level) -> new ShipEntity(type, level, DaylightSpec.INSTANCE,
+            registerShip("daylight", DaylightSpec.INSTANCE);
+    public static final DeferredHolder<EntityType<?>, EntityType<ShipEntity>> GUNGNIR =
+            registerShip("gungnir", GungnirSpec.INSTANCE);
+
+    private static DeferredHolder<EntityType<?>, EntityType<ShipEntity>> registerShip(String id, ShipSpec spec) {
+        return TYPES.register(id, () -> EntityType.Builder.<ShipEntity>of(
+                    (type, level) -> new ShipEntity(type, level, spec,
                             new CruiseDrive(1024, 128, 1_000_000, 100, 600)), MobCategory.MISC)
                     .sized(1, 1).fireImmune().clientTrackingRange(12).updateInterval(1)
-                    .build("starship:daylight"));
+                    .build(ID + ":" + id));
+    }
 
     public Starship(IEventBus bus) {
         TYPES.register(bus);
         bus.addListener(ShipProtocol::register);
         bus.addListener(CruiseProtocol::register);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);
-        NeoForge.EVENT_BUS.addListener(new ShipCommands(DAYLIGHT)::register);
+        NeoForge.EVENT_BUS.addListener(new ShipCommands(DAYLIGHT, GUNGNIR)::register);
     }
 
     private static void onLeave(EntityLeaveLevelEvent event) {

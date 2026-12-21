@@ -27,8 +27,10 @@ class DistributionTest {
                     "dev/starship/platform/ArrivalTickets.class", "dev/starship/client/CruiseHud.class",
                     "dev/starship/network/CruiseProtocol.class", "dev/starship/command/CruiseCommands.class",
                     "dev/starship/core/simulation/ShipSimulation.class", "dev/starship/client/ClientEvents.class",
-                    "dev/starship/client/DaylightRenderer.class", "dev/starship/core/design/daylight.properties",
-                    "assets/starship/models/daylight.bin.gz")) {
+                    "dev/starship/client/ShipRenderer.class", "dev/starship/core/design/daylight.properties",
+                    "dev/starship/core/design/GungnirSpec.class", "assets/starship/models/gungnir.bin.gz",
+                    "dev/starship/core/design/gungnir.properties", "assets/starship/textures/entity/gungnir.png",
+                    "dev/starship/client/HullMesh.class", "assets/starship/models/daylight.bin.gz")) {
                 assertNotNull(jar.getJarEntry(path), path);
             }
             jar.stream().map(entry -> entry.getName()).forEach(name -> {

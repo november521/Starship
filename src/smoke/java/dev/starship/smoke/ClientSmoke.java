@@ -82,8 +82,103 @@ public final class ClientSmoke {
         System.out.println("DAYLIGHT NBT PASS");
     }
 
+    private static int travel;
+    private static int stops;
+    private static int walkTicks;
+    private static final Cell[] TARGETS = {new Cell(1, -7, -23), new Cell(1, -12, -11), new Cell(1, -19, -26)};
+
+    /** Visit all decks on the normal vehicle. Exercise server rays, not injected decoration data. */
+    private static void tour(Minecraft mc) throws IOException {
+        var player = mc.player;
+        var position = ship.cabinPosition(player);
+        String status = " stop " + stops + " phase " + travel + " at " + position;
+        check(player.getVehicle() == ship && ship.parked(), "lost transfer" + status);
+        int level = stops < 3 ? stops + 1 : 5 - stops;
+        int active = stops < 3 ? Keys.DOWN : Keys.UP;
+        if (travel <= 14) {
+            if (travel == 0) {
+                check(ship.spec().onLift(position), "missed lift" + status);
+                player.setXRot(9);
+                player.setYRot(ship.getYRot());
+            }
+            PacketDistributor.sendToServer(new Controls(active));
+        } else if (travel == 15) {
+            PacketDistributor.sendToServer(new Controls(0));
+        } else if (travel == 25) {
+            var deck = ship.spec().decks().get(level);
+            check(Math.abs(player.getY() - ship.getY() - deck.floor()) < .05, "floor" + status);
+            check(deck.entry().equals(position), "arrival" + status);
+            if (stops >= 3) {
+                stops++;
+                travel = 0;
+                if (stops == 6) System.out.println("FOUR DECK TOUR PASS " + ship.decorations().keySet());
+                return;
+            }
+            mc.gui.getChat().clearMessages(false);
+            mc.options.hideGui = false;
+        } else if (travel == 33) {
+            shot(mc, "gungnir-pad-" + (level + 1));
+            mc.options.hideGui = true;
+        } else if (travel == 34 || travel == 102) {
+            boolean returning = travel == 102;
+            double goal = returning ? -16.3 : switch (stops) {
+                case 0 -> -19.63;
+                case 1 -> -13.36;
+                default -> -22.27;
+            };
+            double delta = goal - position.z();
+            int key = Math.abs(delta) < .22 ? 0 : delta > 0 ? Keys.FORWARD : Keys.BACK;
+            PacketDistributor.sendToServer(new Controls(key));
+            if (key != 0) {
+                check(++walkTicks < 83, "walk" + status + " to " + goal);
+                return;
+            }
+            walkTicks = 0;
+        } else if (travel == 44) {
+            var target = TARGETS[stops];
+            double dx = target.x() - position.x(), dz = target.z() + .5 - position.z();
+            player.setYRot(ship.getYRot() + (float) Math.toDegrees(Math.atan2(-dx, dz)));
+            player.setXRot((float) Math.toDegrees(Math.atan2(player.getEyeHeight(), Math.hypot(dx, dz))));
+            mc.options.hideGui = false;
+        } else if (travel == 57) {
+            check(ship.previewPlacement(player).filter(TARGETS[stops]::equals).isPresent(), "preview" + status);
+            shot(mc, "gungnir-guide-" + (level + 1));
+            mc.options.hideGui = true;
+            PacketDistributor.sendToServer(new Edit(true));
+        } else if (travel == 73) {
+            check(ship.decorations().containsKey(TARGETS[stops]), "missing decor" + status + ship.decorations());
+            shot(mc, "gungnir-decor-" + (level + 1));
+            if (stops == 2) {
+                player.setYRot(ship.getYRot() + 180);
+                player.setXRot(75);
+            }
+        } else if (travel == 87) {
+            if (stops == 2) shot(mc, "gungnir-glass");
+            player.setYRot(ship.getYRot());
+            player.setXRot(5);
+        } else if (travel == 114) {
+            check(ship.spec().onLift(position), "walk back" + status);
+            stops++;
+            travel = 0;
+            return;
+        }
+        travel++;
+    }
+
+    private static void fourDeckSave(ServerLevel world, UUID id) {
+        var entity = (ShipEntity) world.getEntity(id);
+        var copy = Starship.GUNGNIR.get().create(world);
+        check(entity != null && copy != null, "ship save instances");
+        var tag = entity.saveWithoutId(new CompoundTag());
+        copy.load(tag);
+        check(copy.decorations().size() == 4 && copy.decorations().equals(entity.decorations()), "four deck NBT");
+        check(!copy.readOnly() && copy.parked() && copy.getPassengers().isEmpty(), "invalid live state after load");
+        System.out.println("GUNGNIR NBT PASS");
+    }
+
     private static void createWorld(Minecraft mc) {
         mc.options.pauseOnLostFocus = false;
+        mc.options.renderDistance().set(10);
         mc.options.hideGui = true;
         testWorld = "FlightTest-" + System.currentTimeMillis();
         var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
@@ -107,6 +202,15 @@ public final class ClientSmoke {
         var server = mc.getSingleplayerServer();
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
+        if (ModelReview.enabled()) {
+            ModelReview.step(mc, ++tick);
+            return;
+        }
+
+        if (tick == 1029 && stops < 6) {
+            tour(mc);
+            return;
+        }
         switch (++tick) {
             case 15 -> {
                 p.connection.sendCommand("time set 1000");
@@ -265,10 +369,99 @@ public final class ClientSmoke {
             }
             case 825 -> {
                 check(ship.isRemoved(), "remove");
+                mc.options.hideGui = true;
+                p.getAbilities().flying = true;
+                p.onUpdateAbilities();
+                p.connection.sendCommand("tp @s 16384 75 -2048 0 0");
+            }
+            case 867 -> p.connection.sendCommand("starship spawn gungnir");
+            case 895 -> {
+                var found = mc.level.getEntitiesOfClass(ShipEntity.class, p.getBoundingBox().inflate(64));
+                check(found.size() == 1 && found.getFirst().getType() == Starship.GUNGNIR.get(), "Gungnir spawn");
+                ship = found.getFirst();
+                var v = ship.position();
+                mc.options.fov().set(35);
+                p.connection.sendCommand("tp @s " + (v.x - 70) + " " + (v.y + 32) + " " + (v.z + 76) + " -146 18");
+            }
+            case 950 -> {
+                shot(mc, "gungnir");
+                var v = ship.position();
+                p.connection.sendCommand("tp @s " + v.x + " " + (v.y + 8) + " " + (v.z + 34) + " 180 9");
+                p.connection.sendCommand("item replace entity @s weapon.mainhand with minecraft:bookshelf");
+            }
+            case 975 -> {
+                p.connection.sendCommand("starship cabin");
+                mc.options.fov().set(77);
+            }
+            case 995 -> {
+                check(p.getVehicle() == ship && ship.parked(), "Gungnir bridge");
+                check(Math.abs(p.getY() - ship.getY() - 8.5) < .05, "Gungnir floor height");
+                p.setXRot(6);
+            }
+            case 1005 -> {
+                shot(mc, "gungnir-bridge");
+                p.setXRot(36);
+                p.setYRot(ship.getYRot() - 30);
+            }
+            case 1015 -> PacketDistributor.sendToServer(new Edit(true));
+            case 1030 -> {
+                check(ship.decorations().size() == 4, "Gungnir decoration " + ship.decorations());
+                server.submit(() -> fourDeckSave(server.overworld(), ship.getUUID())).join();
+                p.connection.sendCommand("starship pilot");
+                p.connection.sendCommand("item replace entity @s weapon.mainhand with minecraft:air");
+            }
+            case 1050 -> {
+                check(ship.isPilot(p), "Gungnir helm");
+                takeoff = ship.pose();
+                p.setXRot(9);
+            }
+            case 1060 -> shot(mc, "gungnir-helm");
+            case 1092 -> shot(mc, "gungnir-turn");
+            case 1105 -> {
+                check(ship.pose().x() < takeoff.x() - 4, "Gungnir flight");
+                check(ship.pose().yaw() > takeoff.yaw() + 3, "Gungnir turn");
+                vessel = ship.getUUID();
+                arrivalWait = 0;
+                p.connection.sendCommand("starship cruise to 20480 -2048");
+            }
+            case 1125 -> check(ship.cruiseStatus() != null, "Gungnir cruise start");
+            case 1150 -> {
+                if (ship.cruiseStatus() != null) shot(mc, "gungnir-warp");
+            }
+            case 1200 -> {
+                if (!(p.getVehicle() instanceof ShipEntity arrived) || arrived.cruiseStatus() != null) {
+                    check(++arrivalWait < 780, "Gungnir arrival timeout");
+                    tick--;
+                    return;
+                }
+                ship = arrived;
+                check(vessel.equals(ship.getUUID()) && ship.isPilot(p), "Gungnir identity and pilot");
+                check(ship.position().distanceToSqr(20480, takeoff.y(), -2048) < .01, "Gungnir arrival " + ship.pose());
+                check(ship.decorations().size() == 4, "Gungnir cargo");
+                check(server.submit(() -> ArrivalTickets.reservedColumns(server)).join() == 0, "Gungnir lease");
+                System.out.println("GUNGNIR FLIGHT AND CRUISE PASS " + ship.pose());
+                p.connection.sendCommand("ride @s dismount");
+            }
+            case 1220 -> p.connection.sendCommand("starship remove");
+            case 1245 -> {
+                check(ship.isRemoved(), "Gungnir removal");
+                if (!SchematicSmoke.available()) break;
+                server.submit(() -> {
+                    SchematicSmoke.check(server.overworld(), 480, null);
+                    SchematicSmoke.check(server.overworld(), 120, new BlockPos(20480, 93, -2048));
+                }).join();
+                p.getAbilities().flying = true;
+                p.onUpdateAbilities();
+                mc.options.fov().set(35);
+                p.connection.sendCommand("tp @s 20410 125 -1972 -146 18");
+            }
+            case 1345 -> {
+                if (SchematicSmoke.available()) shot(mc, "gungnir-schematic");
                 Files.writeString(Path.of("result.txt"), "PASS spawn, render, board, edit, pilot, flight, turn, "
                         + "ascent, cabin, NBT, spawn checks, unknown version, walk, cruise cancel, blocked approach, "
-                        + "long cruise, pilot and cargo after arrival, dismount cancellation, lease release, remove");
-                System.out.println("DAYLIGHT SMOKE PASS");
+                        + "long cruise, pilot and cargo after arrival, dismount cancellation, lease release, remove, "
+                        + "Gungnir four decks, lift, glass, decor, NBT, helm, flight, turn, cruise, arrival, cargo and removal");
+                System.out.println("DAYLIGHT AND GUNGNIR SMOKE PASS");
                 mc.stop();
             }
         }
@@ -277,6 +470,8 @@ public final class ClientSmoke {
             PacketDistributor.sendToServer(new Controls(keys));
         }
         if (tick == 273) PacketDistributor.sendToServer(new Controls(Keys.BRAKE));
+        if (tick >= 1061 && tick < 1095) PacketDistributor.sendToServer(new Controls(Keys.FORWARD | Keys.RIGHT));
+        if (tick == 1095) PacketDistributor.sendToServer(new Controls(Keys.BRAKE));
     }
 
     private ClientSmoke() {}
