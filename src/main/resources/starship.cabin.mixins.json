@@ -4,7 +4,7 @@
   "package": "dev.starship.cabin.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "PistonBorder", "PistonPlan", "PistonMotion", "BucketRay", "FluidBoundary", "FluidContacts",
+    "PistonBorder", "PistonPlan", "PistonMotion", "ItemRay", "ItemUse", "FluidBoundary", "FluidContacts",
     "MiningState", "CargoItems", "CargoExperience", "DeckContacts", "ColumnHost", "CabinBorder", "ServerColumns", "RoomTicks", "MachineTicks",
     "MenuTick", "MenuPackets", "MenuReach", "CabinOpeners", "CabinQueries"
   ],

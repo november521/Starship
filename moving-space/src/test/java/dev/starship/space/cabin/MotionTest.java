@@ -22,6 +22,32 @@ class MotionTest {
         return walker;
     }
 
+    @Test void hostFlightHoversClipsAndLosesLiftWhenRevoked() {
+        class Host implements Footing.Sampler {
+            boolean allowed = true;
+            public Footing sample(Deck d, double x, double y, double z, boolean supported) { return Footing.PLAIN; }
+            public double flyingSpeed() { return allowed ? .05 : 0; }
+        }
+        var host = new Host();
+        var flight = grounded(new Point(0, 0, 0));
+        flight.surfaces(host);
+        for (int i = 0; i < 32; i++) {
+            flight.step(deck, JUMP | FORWARD | SPRINT, 0);
+            assertTrue(flight.fits(deck));
+        }
+        assertEquals(3 - HEIGHT, flight.feet().y(), EPS);
+        assertEquals(4 - RADIUS, flight.feet().z(), EPS);
+        for (int i = 0; i < 12; i++) flight.step(deck, 0, 0);
+        assertEquals(3 - HEIGHT, flight.feet().y(), EPS);
+        flight.step(deck, SNEAK, 0);
+        assertTrue(flight.feet().y() < 3 - HEIGHT);
+        assertFalse(flight.crouching());
+        host.allowed = false;
+        for (int i = 0; i < 14; i++) flight.step(deck, 0, 0);
+        assertTrue(flight.supported());
+        assertEquals(0, flight.feet().y(), EPS);
+    }
+
     @Test void walkingDiagonallyDoesNotBeatSprintingOrWalkThroughACorner() {
         var straight = grounded(new Point(0, 0, -2));
         var diagonal = grounded(straight.feet());

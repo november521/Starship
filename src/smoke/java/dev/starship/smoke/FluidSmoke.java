@@ -47,12 +47,11 @@ final class FluidSmoke {
         float pitch = (float) Math.toDegrees(Math.atan2(feet.y() + p.getEyeHeight() - y, Math.hypot(dx, dz)));
         p.setYRot(ship.heading() + yaw);
         p.setXRot(pitch);
-        var hit = ship.useTarget(p, yaw, pitch);
+        var hit = ship.look(p, yaw, pitch);
         System.out.println("Fluid click " + tick + " at " + feet + " " + p.getMainHandItem() + " " + hit);
-        check(hit != null && (c.equals(hit.block()) || !collect && c.equals(hit.adjacent())), "target " + hit);
+        check(hit != null && (c.equals(hit.block()) || c.equals(hit.adjacent())), "target " + hit);
         if (c.equals(TAP) && collect) {
-            var solid = ship.look(p, yaw, pitch);
-            check(solid != null && solid.block().y() == -1, "attack ray missed floor through source " + solid);
+            check(hit.block().y() == -1, "attack ray missed floor through source " + hit);
         }
         KeyMapping.click(mc.options.keyUse.getKey());
     }

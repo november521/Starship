@@ -142,6 +142,14 @@ final class CabinInterior {
         }
     }
 
+    /** A new, empty hull has no block pages until its first real use. */
+    boolean prepareMirror(int slot) {
+        if (mirror != null) return true;
+        if (slot < 0 || !layout.view.isEmpty()) return false;
+        mirror = CabinGrid.open(ship, slot, new CompoundTag());
+        return true;
+    }
+
     boolean accept(CabinDelta msg) {
         if (!ship.level().isClientSide) return false;
         var changes = assembly.append(msg);

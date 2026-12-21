@@ -32,13 +32,15 @@ public final class ClientCheck {
     static boolean created;
     static String expectedWorld;
     static final boolean DECK = Boolean.getBoolean("probe.deck");
+    static final boolean DECK_FLIGHT = Boolean.getBoolean("probe.deckFlight");
+    private static final boolean DECK_MINING = Boolean.getBoolean("probe.deckMining");
     static final String demo = System.getProperty("probe.demo");
     static double x0, y0, z0;
     static String shot;
     static java.util.UUID deckId;
 
     /** Query the installed server's real inventories without a compile-time dependency on the test subject. */
-    private static void supplies(net.minecraft.server.level.ServerLevel level, boolean stopped) {
+    static void supplies(net.minecraft.server.level.ServerLevel level, boolean stopped) {
         var ship = level.getEntity(deckId);
         check(ship != null, "Missing server ship");
         try {
@@ -101,18 +103,25 @@ public final class ClientCheck {
                     check(Math.hypot(ship.getX() - x0, ship.getZ() - z0) > 15, "Helm inactive");
                     var server = mc.getSingleplayerServer();
                     server.submit(() -> supplies(server.overworld(), false)).join();
-                    p.connection.sendCommand("starship g0 stop");
+                    if (!DECK_MINING) p.connection.sendCommand("starship g0 stop");
                 }
             } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         }
         if (tick == 95) shot = "installed-deck";
-        if (tick == 122) p.setYRot(p.getYRot() + 180);
+        if (tick == 122) {
+            p.setYRot(p.getYRot() + 180);
+            if (DECK_MINING) p.connection.sendCommand("item replace entity @s weapon.mainhand with minecraft:stone 8");
+        }
         if (tick == 145) shot = "installed-workshop";
-        if (tick >= 190 && captured == 2) {
+        if (DECK_MINING && tick >= 169) DeckMining.tick(mc, tick - 169);
+        int finish = DECK_FLIGHT ? 310 : DECK_MINING ? 249 : 190;
+        int expected = DECK_FLIGHT ? 7 : DECK_MINING ? 6 : 2;
+        if (tick >= finish && captured == expected) {
             var server = mc.getSingleplayerServer();
             server.submit(() -> supplies(server.overworld(), true)).join();
             Files.writeString(Path.of("result.txt"), "PASS installed JAR with deck lab, new profile, 24 raw copper, "
-                    + "iron pickaxe, 32 stone, 12 torches, 4 coal, orbit and stop " + hash);
+                    + "iron pickaxe, 32 stone, 12 torches, 4 coal, orbit and stop "
+                    + (DECK_MINING ? DeckMining.report() : "") + hash);
             mc.stop();
         }
     }
@@ -127,6 +136,7 @@ public final class ClientCheck {
             for (int y = 0; y < img.getHeight(); y += 17) for (int x = 0; x < img.getWidth(); x += 17) {
                 if ((img.getPixelRGBA(x, y) & 0xffffff) == first) continue;
                 img.writeToFile(Path.of(shot + ".png"));
+                if (DECK_MINING) DeckMining.frame(shot, img);
                 captured++;
                 shot = null;
                 return;

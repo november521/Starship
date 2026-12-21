@@ -405,6 +405,10 @@ public final class ClientSmoke {
                 CourseSmoke.step(mc, ++tick);
                 return;
             }
+            if ("controls".equals(scenario)) {
+                ControlsSmoke.step(mc, ++tick);
+                return;
+            }
             if ("motion".equals(System.getProperty("starship.g0"))) {
                 MotionSmoke.step(mc, ++tick);
                 return;

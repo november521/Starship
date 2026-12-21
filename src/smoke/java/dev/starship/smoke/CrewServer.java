@@ -176,7 +176,7 @@ final class CrewServer {
             }
             case 3 -> {
                 if (!response(pilot).equals("ABOARD") || !response(mate).equals("ABOARD")) return;
-                mate.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEVER));
+                mate.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.LEVER));
                 check(ship.control(pilot, "orbit"), "orbit start");
                 signal("RUN");
             }
@@ -192,11 +192,12 @@ final class CrewServer {
                 match(matePath, "mate", 1);
                 match(matePath, "pilot", 5);
                 var placed = ship.blocks().get(new Cell(1, 0, 1));
-                check(placed != null && placed.is(Blocks.LEVER), "moving click was not applied at the intended cell " + ship.blocks());
+                check(placed != null && placed.is(Blocks.LEVER), "moving off-hand click was not applied at the intended cell " + ship.blocks());
                 check(samples > 600 && sprints > 8 && jumps > 20 && crouches > 20, "unexercised controls");
                 check(teamContacts > 0, "players did not cross on the disabled-collision team");
                 var board = server.getScoreboard();
                 board.removePlayerTeam(board.getPlayerTeam("g0check"));
+                mate.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
                 // Fresh boarding positions and sessions for the two-player mining fixture.
                 ship.leave(mate, false);
                 ship.leave(pilot, false);

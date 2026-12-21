@@ -2,6 +2,7 @@ package dev.starship.cabin.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.starship.cabin.CabinInteraction;
 import dev.starship.cabin.CabinMenus;
 import dev.starship.space.cabin.CabinAddress;
 import net.minecraft.core.BlockPos;
@@ -26,6 +27,6 @@ abstract class MenuReach {
     @Inject(method = "canInteractWithBlock", at = @At("HEAD"), cancellable = true)
     private void starship$reach(BlockPos pos, double padding, CallbackInfoReturnable<Boolean> result) {
         if (CabinAddress.reserved(pos.getX() >> 4, pos.getZ() >> 4))
-            result.setReturnValue(CabinMenus.reachable((Player) (Object) this, pos, padding));
+            result.setReturnValue(CabinInteraction.reachable((Player) (Object) this, pos, padding));
     }
 }

@@ -1,6 +1,6 @@
 // Opt-in client integration test. Never add these classes to the main source set.
 def scenario = providers.gradleProperty('g0').getOrElse('')
-def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechanics', 'cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'formation', 'catchup', 'pace', 'return', 'decklab', 'lifecycle', 'footing', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechanics', 'cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'formation', 'catchup', 'pace', 'return', 'decklab', 'lifecycle', 'footing', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'controls', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
 if (scenario in ['fluids-reload', 'cargo-reload', 'hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
 if (scenario == 'cargo-reload' && providers.gradleProperty('replay').isPresent())
     smokeDir = layout.buildDirectory.dir('smoke-cargo-replay')

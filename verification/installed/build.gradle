@@ -14,13 +14,23 @@ if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sampl
 def subject = providers.gradleProperty("subject")
 def demoCheck = providers.gradleProperty("demoCheck").isPresent()
 def deckCheck = providers.gradleProperty("deckCheck").isPresent()
+def deckMining = providers.gradleProperty("deckMining").isPresent()
+def deckFlight = providers.gradleProperty("deckFlight").isPresent()
+if (deckFlight && !deckMining) throw new GradleException("Use -PdeckFlight with -PdeckMining")
+if (deckMining && !deckCheck) throw new GradleException("Use -PdeckMining with -PdeckCheck")
+// Explicit, local test-only additions. Never scan the player's mod folder or include them in a build.
+def probeMods = providers.gradleProperty("probeMods").getOrElse("").tokenize(",")
+if (probeMods.any { !(it ==~ /[A-Za-z0-9_-]{1,48}/) } || probeMods.unique(false).size() != probeMods.size())
+    throw new GradleException("Use a comma-separated list of test jar base names")
 def deckHash = providers.gradleProperty("deckHash").getOrElse("")
 if (deckCheck && (demoCheck || !(deckHash ==~ /[a-f0-9]{64}/)))
     throw new GradleException("Use -PdeckCheck with -PdeckHash=<sha256> only")
 def directory = { kind -> layout.buildDirectory.dir("sample-" + label + "-" + kind) }
 def digest = { file -> MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+def probeNeo = providers.gradleProperty("probeNeo").getOrElse("21.1.248")
+if (!(probeNeo ==~ /21\.1\.[0-9]+/)) throw new GradleException("Use a Minecraft 1.21.1 NeoForge version")
 neoForge {
-    version = '21.1.248'
+    version = probeNeo
     runs {
         server {
             server()
@@ -56,6 +66,15 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.
             if (!mods.mkdir()) throw new GradleException("Cannot create an isolated mods directory")
             def sha = digest(input)
             Files.copy(input.toPath(), new File(mods, input.name).toPath())
+            if (target == 'client') {
+                for (String name : probeMods) {
+                    def extra = file("../../build/compat/" + name + ".jar")
+                    if (!Files.isRegularFile(extra.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                        throw new GradleException("Missing test mod " + name)
+                    Files.copy(extra.toPath(), new File(mods, extra.name).toPath())
+                    logger.lifecycle("Test mod " + name + " sha256=" + digest(extra))
+                }
+            }
             task.systemProperty('probe.sha256', sha)
             task.systemProperty('probe.name', input.name)
             task.workingDir(dest)
@@ -102,6 +121,8 @@ soundCategory_master:0.0
                     if (!demo.isFile() || digest(demo) != expectedHash)
                         throw new GradleException('Missing or changed hangar test save')
                     if (deckCheck) task.systemProperty('probe.deck', 'true')
+                    if (deckMining) task.systemProperty('probe.deckMining', 'true')
+                    if (deckFlight) task.systemProperty('probe.deckFlight', 'true')
                     def world = "HangarCheck-" + System.currentTimeMillis()
                     def out = new File(dest, "saves/" + world)
                     if (!out.mkdirs()) throw new GradleException('Not a fresh test world')

@@ -15,6 +15,13 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Query only the occupant's own grid. Use the same player context for predicted and accepted steps. */
 record CabinFooting(CabinInterior interior, Player player) implements Footing.Sampler {
+    @Override public double flyingSpeed() {
+        var abilities = player.getAbilities();
+        return abilities.flying && player.mayFly() ? abilities.getFlyingSpeed() : 0;
+    }
+
+    @Override public boolean usingItem() { return player.isUsingItem(); }
+
     @Override public Footing sample(Deck deck, double x, double y, double z, boolean grounded) {
         var grid = interior.grid();
         if (grid == null || interior.layout.view.isEmpty()) return Footing.PLAIN;

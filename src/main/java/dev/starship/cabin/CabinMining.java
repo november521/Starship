@@ -27,7 +27,7 @@ public final class CabinMining {
     private Direction face;
     private ItemStack tool;
     private BlockState state;
-    private int stage, finishUntil, epoch;
+    private int stage, epoch;
     private CabinInput pending;
 
     CabinMining(ServerPlayer player) { this.player = player; }
@@ -61,7 +61,6 @@ public final class CabinMining {
         state = original;
         epoch = ship.epoch();
         stage = -1;
-        finishUntil = -1;
         tool = player.getMainHandItem().copy();
         action(ship, Action.START_DESTROY_BLOCK);
         if (room.state(cell).getBlock() != original.getBlock()) {
@@ -78,44 +77,37 @@ public final class CabinMining {
         }
     }
 
-    void finish(CabinEntity ship, Deck.Hit hit, CabinInput input) {
-        if (!active() || !cell.equals(hit.block()) || finishUntil >= 0) {
+    void finish(CabinEntity ship, CabinInterior interior, Deck.Hit hit, CabinInput input) {
+        if (!active() || !cell.equals(hit.block()) || !valid(ship, interior, hit)) {
             input.reject(player);
             return;
         }
         pending = input.prediction() > 0 ? input : null;
-        finishUntil = ship.tickCount + 3;
+        // The server game mode decides whether STOP succeeds. A delayed destroy must never
+        // outlive the verified cabin interaction, particularly when changing ships or tools.
+        action(ship, Action.STOP_DESTROY_BLOCK);
+        if (!interior.room().state(cell).is(state.getBlock())) complete(ship, interior);
+        else cancel(ship);
     }
 
     void tick(CabinEntity ship, CabinInterior interior, float yaw, float pitch) {
-        if (!active()) return;
+        if (active() && valid(ship, interior, ship.look(player, yaw, pitch))) update(ship);
+    }
+
+    private boolean valid(CabinEntity ship, CabinInterior interior, Deck.Hit hit) {
         var room = interior.room();
-        var hit = ship.look(player, yaw, pitch);
         if (room == null || ship.travelling() || epoch != ship.epoch() || player.isCreative()
                 || player.containerMenu != player.inventoryMenu || player.isUsingItem() || hit == null
                 || !cell.equals(hit.block()) || !room.state(cell).is(state.getBlock())
-                || tool.shouldCauseBlockBreakReset(player.getMainHandItem())) {
+                || tool.shouldCauseBlockBreakReset(player.getMainHandItem()) || mode().starship$progress(pos) < 0) {
             cancel(ship);
-            return;
+            return false;
         }
         if (state != room.state(cell)) {
             state = room.state(cell);
             stage = -1;
         }
-        int actual = mode().starship$progress(pos);
-        if (actual < 0) { clear(ship); return; }
-        if (finishUntil >= 0) {
-            // Vanilla accepts STOP at 70% and checks the actual speed again in the game mode.
-            // Keep a short grace period below that, never a detached delayed destroy.
-            if (actual >= 7) {
-                action(ship, Action.STOP_DESTROY_BLOCK);
-                if (room.state(cell).getBlock() != state.getBlock()) complete(ship, interior);
-                else cancel(ship);
-                return;
-            }
-            if (ship.tickCount > finishUntil) { cancel(ship); return; }
-        }
-        update(ship);
+        return true;
     }
 
     private void update(CabinEntity ship) {
@@ -136,7 +128,7 @@ public final class CabinMining {
     }
 
     private void action(CabinEntity ship, Action action) {
-        CabinMenus.scoped(ship, player, () -> {
+        CabinInteraction.scoped(ship, player, pos, () -> {
             player.gameMode.handleBlockBreakAction(pos, action, face, ship.level().getMaxBuildHeight(), 0);
             return true;
         });

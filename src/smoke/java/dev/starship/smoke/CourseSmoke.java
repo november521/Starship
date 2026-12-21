@@ -34,7 +34,7 @@ final class CourseSmoke {
         var at = ship.feet(p);
         p.setYRot(ship.heading() + (z < at.z() ? 180 : 0));
         p.setXRot((float) Math.toDegrees(Math.atan2(at.y() + p.getEyeHeight() - y, Math.abs(z - at.z()))));
-        var hit = ship.useTarget(p, p.getYRot() - ship.heading(), p.getXRot());
+        var hit = ship.look(p, p.getYRot() - ship.heading(), p.getXRot());
         check(hit != null && hit.adjacent() != null, "no support toward " + y + ", " + z + " from " + at);
         if (tick == 237) check(hit.block().equals(STEP), "wrong slab target " + hit);
         KeyMapping.click(mc.options.keyUse.getKey());

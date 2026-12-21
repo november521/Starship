@@ -122,7 +122,17 @@ final class EdgeSmoke {
                 p.setYRot(p.getYRot() + 180);
             }
             case 275 -> {
-                check(p.containerMenu == p.inventoryMenu, "lost line of sight must close menu");
+                check(p.containerMenu instanceof ChestMenu, "looking away closed an in-range chest");
+                var server = mc.getSingleplayerServer();
+                var id = c.getUUID();
+                server.submit(() -> {
+                    var level = server.overworld();
+                    var ship = (CabinEntity) level.getEntity(id);
+                    check(level.removeBlock(ship.storage(new Cell(2, 0, 2)), false), "remove open chest");
+                }).join();
+            }
+            case 300 -> {
+                check(p.containerMenu == p.inventoryMenu, "removed chest left a stale menu");
                 if (moving) p.connection.sendCommand("starship g0 stop");
                 System.out.println("G0 edges PASS " + (moving ? "moving" : "fixed") + " " + c.getUUID());
             }
@@ -131,7 +141,7 @@ final class EdgeSmoke {
                 check(c == null, "exit");
                 if (moving) {
                     Files.writeString(Path.of("result.txt"), "PASS fixed and moving: placement, mismatch rejection, walk jump, "
-                            + "break underfoot, slab, low ceiling, separate inventories, menu invalidation and exit");
+                            + "break underfoot, slab, low ceiling, separate inventories, persistent menu on turn, invalidation on removal and exit");
                     mc.stop();
                 }
             }

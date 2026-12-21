@@ -191,16 +191,20 @@ public final class Walker {
         vx = velocity.x();
         vy = velocity.y();
         vz = velocity.z();
-        double up = clip(deck, Axis.Y, vy);
-        y += up;
-        if (Math.abs(up - vy) > EPS) vy = 0;
-        if (vx != 0 || vz != 0) horizontal(deck);
+        sweep(deck);
         // Crossing the handoff limit is not a collision. Stop the sweep near the ship,
         // but preserve launch velocity for the following tick in world coordinates.
         if (deck.opening() != null && deck.opening().outside(feet()) && velocity.z() < 0)
             vz = velocity.z();
         supported = grounded(deck);
         return new Point(vx, vy, vz);
+    }
+
+    private void sweep(Deck deck) {
+        double up = clip(deck, Axis.Y, vy);
+        y += up;
+        if (Math.abs(up - vy) > EPS) vy = 0;
+        if (vx != 0 || vz != 0) horizontal(deck);
     }
 
     /** Optional host callback. Never part of snapshots, never used for cargo. */
@@ -216,9 +220,25 @@ public final class Walker {
         if (item) keys = 0;
         supported = grounded(deck);
         boolean wasCrouching = crouching;
+        double flight = item || surfaces == null ? 0 : surfaces.flyingSpeed();
         if (!item) {
-            crouching = (keys & SNEAK) != 0 || (crouching && !deck.fits(x, y, z, radius, HEIGHT));
+            crouching = (flight <= 0 && (keys & SNEAK) != 0) || (crouching && !deck.fits(x, y, z, radius, HEIGHT));
             size = crouching ? CROUCH_HEIGHT : HEIGHT;
+        }
+        sprinting = (keys & SPRINT) != 0 && (keys & (FORWARD | BACK)) == FORWARD && !crouching;
+        if (flight > 0 && Double.isFinite(flight)) {
+            // Flight is a vanilla ability, never a client-provided privilege or velocity.
+            double speed = Math.min(.5, flight);
+            jumpDelay = 0;
+            supported = false;
+            steer(keys, yaw, speed * (sprinting ? 2 : 1), 1, 0);
+            vy += (bit(keys, JUMP) - bit(keys, SNEAK)) * speed * 3;
+            sweep(deck);
+            supported = grounded(deck);
+            vx = residual(vx * AIR_DRAG);
+            vy = residual(vy * .6);
+            vz = residual(vz * AIR_DRAG);
+            return;
         }
         boolean jumping = (keys & JUMP) != 0;
         if (!jumping) jumpDelay = 0;
@@ -233,7 +253,9 @@ public final class Walker {
         var start = footing(deck);
         boolean launch = jumping && supported && jumpDelay == 0 && start.jump() > 0;
         double drag = supported ? start.friction() * AIR_DRAG : AIR_DRAG;
-        steer(keys, yaw, launch, wasCrouching, start);
+        // The previous pose controls key speed, the current pose controls clearance.
+        double acceleration = (supported ? .1 * start.acceleration() : .02) * (sprinting ? 1.3 : 1);
+        steer(keys, yaw, acceleration, wasCrouching ? .3 : 1, launch && sprinting ? .2 : 0);
         if (launch) {
             vy = Math.min(1, .42 * start.jump());
             jumpDelay = 10;
@@ -280,13 +302,9 @@ public final class Walker {
 
     /** Upright movement. Flow acts in deck coordinates and is replayed by client prediction. */
     private void wade(Deck deck, int keys, double yaw, FluidContact fluid) {
-        int side = bit(keys, LEFT) - bit(keys, RIGHT);
-        int forward = bit(keys, FORWARD) - bit(keys, BACK);
-        sprinting = (keys & SPRINT) != 0 && forward > 0 && !crouching;
-        double a = Math.toRadians(yaw), s = Math.sin(a), c = Math.cos(a);
-        double input = side != 0 && forward != 0 ? Math.sqrt(.5) : .98;
-        vx += fluid.x() + (side * c - forward * s) * input * .02;
-        vz += fluid.z() + (forward * c + side * s) * input * .02;
+        steer(keys, yaw, .02, 1, 0);
+        vx += fluid.x();
+        vz += fluid.z();
         vy += fluid.y();
         boolean shallow = fluid.depth() <= .4;
         if ((keys & JUMP) != 0) {
@@ -318,20 +336,16 @@ public final class Walker {
         if (supported) vy = 0;
     }
 
-    private void steer(int keys, double yaw, boolean launch, boolean wasCrouching, Footing start) {
+    private void steer(int keys, double yaw, double acceleration, double movement, double boost) {
         int side = bit(keys, LEFT) - bit(keys, RIGHT);
         int forward = bit(keys, FORWARD) - bit(keys, BACK);
-        sprinting = (keys & SPRINT) != 0 && forward > 0 && !crouching;
         if (side == 0 && forward == 0) return;
         double angle = Math.toRadians(yaw);
         double sin = Math.sin(angle), cos = Math.cos(angle);
-        // The input impulse is smaller in air and never erases existing momentum.
-        // Use the previous pose for key speed, the current pose for headroom and ledge safety.
-        double acceleration = (supported ? .1 * start.acceleration() : .02) * (sprinting ? 1.3 : 1);
-        double input = .98 * (wasCrouching ? .3 : 1);
+        double input = .98 * movement;
+        if (surfaces != null && surfaces.usingItem()) input *= .2;
         if (side != 0 && forward != 0) input = Math.min(input, Math.sqrt(.5));
         double scale = input * acceleration;
-        double boost = launch && sprinting ? .2 : 0;
         vx += side * scale * cos - (forward * scale + boost) * sin;
         vz += side * scale * sin + (forward * scale + boost) * cos;
     }

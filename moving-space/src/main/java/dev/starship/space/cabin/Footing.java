@@ -17,6 +17,10 @@ public record Footing(double friction, double speed, double jump, double bounce,
     @FunctionalInterface
     public interface Sampler {
         Footing sample(Deck deck, double x, double y, double z, boolean supported);
+
+        /** Zero unless the host has authorized flight for this player. */
+        default double flyingSpeed() { return 0; }
+        default boolean usingItem() { return false; }
     }
 
     /** Ground acceleration is reduced on a slippery surface while retained speed increases. */

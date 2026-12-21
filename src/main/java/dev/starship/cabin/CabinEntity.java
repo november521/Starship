@@ -50,6 +50,8 @@ public final class CabinEntity extends Entity {
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> EPOCH =
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ADDRESS =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
     private static final String SESSION = CrewReturn.SESSION;
     private final CabinInterior interior = new CabinInterior(this);
     private final CabinLayout layout = interior.layout;
@@ -66,8 +68,14 @@ public final class CabinEntity extends Entity {
 
     public net.minecraft.world.phys.BlockHitResult target(Deck.Hit hit) {
         var grid = interior.grid();
-        if (grid == null || hit == null || !grid.size.contains(hit.block()) || hit.adjacent() == null) return null;
+        if (grid == null || hit == null || hit.adjacent() == null
+                || !grid.size.contains(hit.block()) && !grid.size.contains(hit.adjacent())) return null;
         return CabinInteraction.inRoom(grid, hit);
+    }
+
+    public boolean helm(net.minecraft.core.BlockPos pos) {
+        var grid = interior.grid();
+        return grid != null && plan().atHelm(grid.cell(pos));
     }
 
     public net.minecraft.core.BlockPos storage(Cell c) {
@@ -100,6 +108,7 @@ public final class CabinEntity extends Entity {
         final int session;
         float yaw, pitch;
         int lastClick = -10;
+        CabinInput passed;
         CrewDelta.Entry sent;
         boolean stepped;
         Pose departure;
@@ -124,7 +133,7 @@ public final class CabinEntity extends Entity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
-        data.define(HEADING, 0f).define(EPOCH, 0);
+        data.define(HEADING, 0f).define(EPOCH, 0).define(ADDRESS, -1);
     }
 
     @Override public void sendPairingData(ServerPlayer player, Consumer<CustomPacketPayload> builder) {
@@ -312,7 +321,7 @@ public final class CabinEntity extends Entity {
         return state == null ? null : state.feet();
     }
 
-    public static CabinEntity current(ServerPlayer player) {
+    public static CabinEntity current(Player player) {
         var cabin = CabinColumns.of(player.level()).occupants.get(player.getUUID());
         return cabin != null && cabin.contains(player) && !cabin.isRemoved() ? cabin : null;
     }
@@ -399,12 +408,14 @@ public final class CabinEntity extends Entity {
 
     private boolean attach(Member m) {
         var p = m.player;
+        // Reserve an address, not a column. Flying in an empty hangar still needs zero chunks.
+        int slot = RoomIndex.get(p.serverLevel()).allocate(getUUID());
+        if (slot < 0) return false;
+        entityData.set(ADDRESS, slot);
         m.body.surfaces(new CabinFooting(interior, p));
         crew.put(p.getUUID(), m);
         CabinColumns.of(level()).occupants.put(p.getUUID(), this);
         p.closeContainer();
-        p.getAbilities().flying = false;
-        p.onUpdateAbilities();
         publishCrew(true);
         project(m, true);
         return true;
@@ -480,12 +491,10 @@ public final class CabinEntity extends Entity {
         return layout.deck.cameraDistance(eye, yaw, pitch, distance);
     }
 
-    /** Mining always aims through pure liquid. Only an empty bucket selects sources. */
-    public Deck.Hit useTarget(Player player, float yaw, float pitch) {
-        var solid = look(player, yaw, pitch);
-        var grid = interior.grid();
-        if (grid == null || !CabinBuckets.collecting(player)) return solid;
-        return CabinBuckets.source(grid, player, yaw, pitch, solid);
+    CabinGrid grid() { return interior.grid(); }
+
+    public boolean prepareUse() {
+        return level().isClientSide ? interior.prepareMirror(entityData.get(ADDRESS)) : interior.connect();
     }
 
     /** The outline always follows the selected face, independent of either hand. */
@@ -507,10 +516,8 @@ public final class CabinEntity extends Entity {
         var machine = binding.machine();
         if (!plan().size.contains(cell) || !room.state(cell).is(binding.block()) || room.machine(cell) != machine
                 || machine != null && machine.isRemoved()) return false;
-        var m = crew.get(player.getUUID());
-        if (!valid(m)) return false;
-        var hit = look(player, m.yaw, m.pitch);
-        return hit != null && cell.equals(hit.block());
+        // Once opened, the original menu checks reach and its own access rules in CabinMenus.valid.
+        return valid(crew.get(player.getUUID()));
     }
 
     void input(ServerPlayer p, CabinInput input) {
@@ -518,7 +525,7 @@ public final class CabinEntity extends Entity {
                 || input.epoch() != epoch() || Math.abs(input.pitch()) > 90) return;
         var m = crew.get(p.getUUID());
         if (m.departure != null || !valid(m) || input.session() != m.session || (input.keys() & ~Walker.KEYS) != 0) return;
-        if (input.action() < CabinInput.MOVE || input.action() > CabinInput.ABORT) return;
+        if (input.action() < CabinInput.MOVE || input.action() > CabinInput.USE_OFF) return;
         if (input.action() == CabinInput.ABORT) {
             m.deferred.removeIf(click -> {
                 var queued = click.input();
@@ -547,11 +554,14 @@ public final class CabinEntity extends Entity {
             input.reject(p);
             return;
         }
+        // An off-hand packet belongs to the same vanilla click. It can follow a queued main hand.
+        var last = m.deferred.peekLast();
+        boolean paired = follows(input, last == null ? m.passed : last.input());
         boolean busy = !m.deferred.isEmpty() || coolingDown(m, input);
         if (moving || busy) {
             // Consecutive vanilla instant mines can arrive together. Keep their original order,
             // without increasing the server rate or replaying uses such as a lever toggle.
-            if (m.deferred.size() >= MotionInbox.CAPACITY || busy && input.action() == CabinInput.USE) {
+            if (m.deferred.size() >= MotionInbox.CAPACITY || busy && CabinInput.use(input.action()) && !paired) {
                 input.reject(p);
                 return;
             }
@@ -562,8 +572,15 @@ public final class CabinEntity extends Entity {
         interact(p, input);
     }
 
+    private static boolean follows(CabinInput off, CabinInput main) {
+        return off.action() == CabinInput.USE_OFF && main != null && main.action() == CabinInput.USE
+                && off.sequence() == main.sequence() && off.block() == main.block() && off.adjacent() == main.adjacent()
+                && off.yaw() == main.yaw() && off.pitch() == main.pitch() && off.keys() == main.keys();
+    }
+
     private boolean coolingDown(Member m, CabinInput input) {
-        return input.action() != CabinInput.FINISH && tickCount - m.lastClick < (m.player.isCreative() ? 2 : 1);
+        return input.action() != CabinInput.FINISH && !follows(input, m.passed)
+                && tickCount - m.lastClick < (m.player.isCreative() ? 2 : 1);
     }
 
     private void queuedClick(Member m) {
@@ -580,28 +597,30 @@ public final class CabinEntity extends Entity {
                     && ItemStack.matches(click.offhand(), player.getOffhandItem())) {
                 m.lastClick = tickCount;
                 interact(player, input);
-                return;
+                // A queued PASS and its off-hand use share one movement sample. Advancing the
+                // walker between the hands would invalidate the second ray while walking.
+                if (m.passed == null) return;
+                continue;
             }
             input.reject(player);
         }
     }
 
     private void interact(ServerPlayer p, CabinInput input) {
-        var hit = input.action() == CabinInput.USE ? useTarget(p, input.yaw(), input.pitch())
-                : look(p, input.yaw(), input.pitch());
-        if (!input.matches(this, hit)) {
+        var member = crew.get(p.getUUID());
+        var main = member.passed;
+        member.passed = null;
+        var hit = look(p, input.yaw(), input.pitch());
+        if (input.action() == CabinInput.USE_OFF && !follows(input, main) || !input.matches(this, hit)) {
             input.reject(p);
             return;
         }
-        var member = crew.get(p.getUUID());
         if (input.action() == CabinInput.BREAK) {
             member.dig.start(this, interior, hit, input);
             return;
         }
         if (input.action() == CabinInput.FINISH) {
-            member.dig.finish(this, hit, input);
-            // A complete vanilla dig can be acknowledged as soon as the input arrives.
-            member.dig.tick(this, interior, member.yaw, member.pitch);
+            member.dig.finish(this, interior, hit, input);
             return;
         }
         member.dig.cancel(this);
@@ -614,8 +633,8 @@ public final class CabinEntity extends Entity {
                     Component.keybind("key.starship.panel")), true);
             return;
         }
-        if (input.action() == CabinInput.USE)
-            CabinInteraction.use(interior, p, hit, Mth.wrapDegrees(input.yaw()), input.pitch(), (input.keys() & CabinInput.SECONDARY) != 0);
+        if (CabinInteraction.use(interior, p, hit, input) && input.action() == CabinInput.USE)
+            member.passed = input;
     }
 
     public void toss(ServerPlayer p, ItemEntity item) {

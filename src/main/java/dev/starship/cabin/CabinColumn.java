@@ -163,8 +163,26 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
                 && obstructed(p.above(), state.setValue(half, DoubleBlockHalf.UPPER));
     }
 
+    @Override public BlockState getBlockState(BlockPos p) {
+        if (grid.prediction != null) {
+            var state = grid.prediction.get(p);
+            if (state != null) return state;
+        }
+        return super.getBlockState(p);
+    }
+
+    @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos p) {
+        return grid.prediction == null ? super.getFluidState(p) : getBlockState(p).getFluidState();
+    }
+
     @Override public BlockState setBlockState(BlockPos p, BlockState state, boolean moving) {
         if (!ticking(p)) return null;
+        if (grid.prediction != null) {
+            var old = getBlockState(p);
+            if (old == state) return null;
+            grid.prediction.put(p.immutable(), state);
+            return old;
+        }
         if (!getLevel().isClientSide && !state.isAir()) {
             if (!CabinLayout.allowed(state)) return null;
             var current = getBlockState(p);

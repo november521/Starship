@@ -359,10 +359,10 @@ final class CrewClient {
             case 50 -> {
                 if (MATE) {
                     var p = mc.player;
-                    check(p.getMainHandItem().is(Items.LEVER), "test tool");
+                    check(p.getMainHandItem().isEmpty() && p.getOffhandItem().is(Items.LEVER), "off-hand test tool");
                     var ship = CabinClient.active();
                     p.setXRot(90);
-                    var target = ship.useTarget(p, p.getYRot() - ship.heading(), p.getXRot());
+                    var target = ship.look(p, p.getYRot() - ship.heading(), p.getXRot());
                     check(target != null && new Cell(1, 0, 1).equals(target.adjacent()), "moving target " + target);
                     KeyMapping.click(keys.keyUse.getKey());
                 }

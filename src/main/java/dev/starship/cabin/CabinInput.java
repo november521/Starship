@@ -7,8 +7,10 @@ import dev.starship.space.cabin.Walker;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -18,11 +20,13 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 public record CabinInput(int entity, int epoch, int session, int sequence, int keys, float yaw, float pitch,
                          int action, int block, int adjacent, int observed, int neighbour, int prediction) implements CustomPacketPayload {
     // The last click field carries either the placement neighbour or a local break prediction id.
-    static final String VERSION = "12";
-    public static final int MOVE = 0, USE = 1, BREAK = 2, FINISH = 3, ABORT = 4, SECONDARY = Walker.SNEAK;
+    static final String VERSION = "13";
+    public static final int MOVE = 0, USE = 1, BREAK = 2, FINISH = 3, ABORT = 4, USE_OFF = 5, SECONDARY = Walker.SNEAK;
     private static final Type<CabinInput> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cabin"));
     private static final StreamCodec<FriendlyByteBuf, CabinInput> CODEC = StreamCodec.of(
             CabinInput::write, CabinInput::read);
+
+    public static boolean use(int action) { return action == USE || action == USE_OFF; }
 
     private static void write(FriendlyByteBuf buf, CabinInput msg) {
         buf.writeVarInt(msg.entity).writeVarInt(msg.epoch).writeInt(msg.session)
@@ -30,7 +34,7 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
                 .writeFloat(msg.yaw).writeFloat(msg.pitch).writeByte(msg.action);
         if (msg.action != MOVE && msg.action != ABORT)
             buf.writeVarInt(msg.block).writeVarInt(msg.adjacent).writeVarInt(msg.observed)
-                    .writeVarInt(msg.action == USE ? msg.neighbour : msg.prediction);
+                    .writeVarInt(use(msg.action) ? msg.neighbour : msg.prediction);
     }
 
     private static CabinInput read(FriendlyByteBuf buf) {
@@ -38,11 +42,11 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
         int keys = buf.readUnsignedByte();
         float yaw = buf.readFloat(), pitch = buf.readFloat();
         int action = buf.readUnsignedByte();
-        if (action < MOVE || action > ABORT) throw new io.netty.handler.codec.DecoderException("Unknown cabin input");
+        if (action < MOVE || action > USE_OFF) throw new io.netty.handler.codec.DecoderException("Unknown cabin input");
         boolean click = action != MOVE && action != ABORT;
         return new CabinInput(id, epoch, session, sequence, keys, yaw, pitch, action,
                 click ? buf.readVarInt() : 0, click ? buf.readVarInt() : 0,
-                click ? buf.readVarInt() : 0, action == USE ? buf.readVarInt() : 0,
+                click ? buf.readVarInt() : 0, use(action) ? buf.readVarInt() : 0,
                 action == BREAK || action == FINISH ? buf.readVarInt() : 0);
     }
 
@@ -56,11 +60,19 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
         var cell = hit == null ? null : hit.block();
         var side = hit == null ? null : hit.adjacent();
         return new CabinInput(ship.getId(), ship.epoch(), ship.session(player), sequence, keys, yaw, pitch,
-                action, code(cell), code(side), state(ship, cell), action == USE ? state(ship, side) : 0, prediction);
+                action, code(cell), code(side), state(ship, cell), use(action) ? state(ship, side) : 0, prediction);
     }
 
     void reject(ServerPlayer player) {
-        if (prediction > 0 && !player.hasDisconnected()) BreakRejected.send(player, this);
+        if (player.hasDisconnected()) return;
+        if (use(action) && !player.isCreative()) {
+            // A veto changes nothing on the server. Its normal dirty-slot scan cannot see the
+            // client's speculative consumption. Correct only that hand through the vanilla packet.
+            var inventory = player.getInventory();
+            int slot = action == USE ? inventory.selected : Inventory.SLOT_OFFHAND;
+            player.connection.send(new ClientboundContainerSetSlotPacket(
+                    ClientboundContainerSetSlotPacket.PLAYER_INVENTORY, 0, slot, inventory.getItem(slot)));
+        } else if (prediction > 0) BreakRejected.send(player, this);
     }
 
     // An unrelated machine anywhere in a large ship may tick between the click and its delivery.
@@ -68,7 +80,7 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
     boolean matches(CabinEntity ship, Deck.Hit hit) {
         return hit != null && code(hit.block()) == block && code(hit.adjacent()) == adjacent
                 && (action == FINISH || state(ship, hit.block()) == observed)
-                && (action != USE || state(ship, hit.adjacent()) == neighbour);
+                && (!use(action) || state(ship, hit.adjacent()) == neighbour);
     }
 
     private static int state(CabinEntity ship, Cell cell) {

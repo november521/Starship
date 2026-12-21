@@ -58,8 +58,13 @@ public final class CabinFragment extends TerrainParticle {
         return new AABB(at.x() - 1, at.y() - 1, at.z() - 1, at.x() + 1, at.y() + 1, at.z() + 1);
     }
 
-    @Override protected void renderRotatedQuad(VertexConsumer out, Camera camera, Quaternionf rotation, float partial) {
+    // Optimized particle renderers can consume x/y/z directly in SingleQuadParticle.render and
+    // bypass the camera overload of renderRotatedQuad. Our physics must keep those fields local.
+    // Enter at render itself and pass the final camera-relative centre to the vertex emitter.
+    @Override public void render(VertexConsumer out, Camera camera, float partial) {
         if (ship.isRemoved() || epoch != ship.epoch()) return;
+        var rotation = camera.rotation();
+        if (roll != 0) rotation = new Quaternionf(rotation).rotateZ(Mth.lerp(partial, oRoll, roll));
         var eye = camera.getPosition();
         var at = world(partial);
         renderRotatedQuad(out, rotation, (float) (at.x() - eye.x), (float) (at.y() - eye.y),
