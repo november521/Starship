@@ -125,7 +125,7 @@ public final class LooseCargo {
         index(item).put(item.getUUID(), this);
     }
 
-    static Vec3 rotate(Vec3 motion, double yaw) {
+    public static Vec3 rotate(Vec3 motion, double yaw) {
         if (yaw == 0 || (motion.x == 0 && motion.z == 0)) return motion;
         double c = Math.cos(Math.toRadians(yaw)), s = Math.sin(Math.toRadians(yaw));
         return new Vec3(motion.x * c - motion.z * s, motion.y, motion.z * c + motion.x * s);

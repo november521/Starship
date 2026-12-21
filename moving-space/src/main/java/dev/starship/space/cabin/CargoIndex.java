@@ -8,13 +8,21 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Local index for moving drops. One bucket per centre, no duplicates at the edges.
+ * Local index for moving bodies. One bucket per centre, no duplicates at the edges.
  * Entries move only within the deck. Translation and rotation of the ship cost nothing here.
  */
 public final class CargoIndex<T> {
-    private static final int SIDE = 4;
-    // Walker.cargo accepts at most two blocks on each axis.
-    private static final double MAX_HALF = 1 + 1e-7;
+    private final double maxSpan, maxHalf;
+    private final int side;
+
+    /** Default bounds for loose items. Other bodies use a separate index per size class. */
+    public CargoIndex() { this(2); }
+
+    CargoIndex(int span) {
+        maxSpan = span + 1e-7;
+        maxHalf = span * .5 + 1e-7;
+        side = span * 2;
+    }
 
     private record Bin(int x, int y, int z) {}
 
@@ -37,8 +45,8 @@ public final class CargoIndex<T> {
         }
 
         private void update(Box next) {
-            if (next.maxX() - next.minX() > 2 + 1e-7 || next.maxY() - next.minY() > 2 + 1e-7
-                    || next.maxZ() - next.minZ() > 2 + 1e-7)
+            if (next.maxX() - next.minX() > maxSpan || next.maxY() - next.minY() > maxSpan
+                    || next.maxZ() - next.minZ() > maxSpan)
                 throw new IllegalArgumentException("Oversized cargo");
             int x = at((next.minX() + next.maxX()) * .5);
             int y = at((next.minY() + next.maxY()) * .5);
@@ -67,7 +75,7 @@ public final class CargoIndex<T> {
 
     public Entry track(T value, Box box) { return new Entry(value, box); }
     public int occupiedBins() { return occupied.size(); }
-    private static int at(double value) { return (int) Math.floor(value / SIDE); }
+    private int at(double value) { return (int) Math.floor(value / side); }
 
     /** Run the visitor once per intersection. Return the number of candidate boxes examined. */
     public int visit(Box query, Consumer<T> consumer) {
@@ -80,9 +88,9 @@ public final class CargoIndex<T> {
     /** Stop immediately when the visitor returns true. The count is -1 on early termination. */
     public int visitUntil(Box query, Predicate<T> stop) {
         if (occupied.isEmpty()) return 0;
-        int x0 = at(query.minX() - MAX_HALF), x1 = at(query.maxX() + MAX_HALF);
-        int y0 = at(query.minY() - MAX_HALF), y1 = at(query.maxY() + MAX_HALF);
-        int z0 = at(query.minZ() - MAX_HALF), z1 = at(query.maxZ() + MAX_HALF);
+        int x0 = at(query.minX() - maxHalf), x1 = at(query.maxX() + maxHalf);
+        int y0 = at(query.minY() - maxHalf), y1 = at(query.maxY() + maxHalf);
+        int z0 = at(query.minZ() - maxHalf), z1 = at(query.maxZ() + maxHalf);
         double count = (x1 - (double) x0 + 1) * (y1 - (double) y0 + 1) * (z1 - (double) z0 + 1);
         int examined = 0;
         if ((count > 64 && count > occupied.size()) || x1 == Integer.MAX_VALUE

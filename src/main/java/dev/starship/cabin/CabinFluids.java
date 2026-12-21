@@ -23,12 +23,15 @@ public final class CabinFluids {
             var cargo = CabinColumns.of(entity.level()).cargo.get(entity.getUUID());
             return cargo == null ? null : cargo.ship().wetGrid();
         }
-        return null;
+        var resident = DeckResidents.of(entity);
+        return resident == null ? null : resident.ship().wetGrid();
     }
 
     public static AABB body(Entity entity, AABB vanilla) {
         var grid = grid(entity);
         if (grid == null) return vanilla;
+        var resident = DeckResidents.of(entity);
+        if (resident != null) return resident.box(vanilla);
         Box box;
         if (entity instanceof Player player) {
             var motion = grid.cabin.motion(player);
@@ -46,6 +49,8 @@ public final class CabinFluids {
     public static Vec3 eye(Entity entity) {
         var grid = grid(entity);
         if (grid == null) return null;
+        var resident = DeckResidents.of(entity);
+        if (resident != null) return resident.absolute(entity.position()).add(0, entity.getEyeHeight(), 0);
         var ship = grid.cabin;
         var feet = entity instanceof Player p ? ship.feet(p)
                 : ship.body(entity) == null ? null : ship.body(entity).feet();

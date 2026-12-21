@@ -7,6 +7,7 @@ import dev.starship.cabin.CabinSeat;
 import dev.starship.cabin.CabinInput;
 import dev.starship.cabin.CrewReturn;
 import dev.starship.cabin.DockIndex;
+import dev.starship.cabin.DeckResidents;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -53,6 +54,7 @@ public final class Starship {
         bus.addListener(CruiseProtocol::register);
         bus.addListener(CabinInput::register);
         NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
+        NeoForge.EVENT_BUS.addListener(DeckResidents::ticked);
         NeoForge.EVENT_BUS.addListener(CabinSeat::onMount);
         NeoForge.EVENT_BUS.addListener(CrewReturn::login);
         NeoForge.EVENT_BUS.addListener(Starship::onToss);
@@ -79,6 +81,7 @@ public final class Starship {
     }
 
     private static void onLeave(EntityLeaveLevelEvent event) {
+        DeckResidents.removed(event.getEntity());
         if (event.getEntity() instanceof ServerPlayer player) CrewReturn.leave(player, event.getLevel());
         if (!event.getLevel().isClientSide && event.getEntity() instanceof ShipEntity ship) ship.releaseCruise();
     }

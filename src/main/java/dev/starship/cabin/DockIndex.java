@@ -23,16 +23,17 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Per-level spatial index of walk-in hulls. Only occupied world columns are queried during movement. */
+/** Per-level spatial index of hulls and open gangways. Only occupied world columns are queried during movement. */
 public final class DockIndex {
     private record Range(int left, int right, int back, int front) {}
     private record Sample(UUID ship, int tick, Point at) {}
+    private int openings;
     private final Map<CabinEntity, Range> ranges = new IdentityHashMap<>();
     private final Long2ObjectOpenHashMap<List<CabinEntity>> byChunk = new Long2ObjectOpenHashMap<>();
     private final WeakHashMap<Player, Sample> approaches = new WeakHashMap<>();
 
     void update(CabinEntity ship) {
-        if (ship.plan().opening == null || !ship.isAddedToLevel() || ship.isRemoved()) {
+        if (!ship.isAddedToLevel() || ship.isRemoved()) {
             remove(ship);
             return;
         }
@@ -42,6 +43,7 @@ public final class DockIndex {
         if (next.equals(ranges.get(ship))) return;
         remove(ship);
         ranges.put(ship, next);
+        if (ship.plan().opening != null) openings++;
         for (int x = next.left; x <= next.right; x++) for (int z = next.back; z <= next.front; z++) {
             long key = ChunkPos.asLong(x, z);
             var list = byChunk.get(key);
@@ -53,6 +55,7 @@ public final class DockIndex {
     void remove(CabinEntity ship) {
         var old = ranges.remove(ship);
         if (old == null) return;
+        if (ship.plan().opening != null) openings--;
         for (int x = old.left; x <= old.right; x++) for (int z = old.back; z <= old.front; z++) {
             long key = ChunkPos.asLong(x, z);
             var list = byChunk.get(key);
@@ -88,6 +91,40 @@ public final class DockIndex {
         if (candidate != null) docks.approaches.put(p, candidate);
     }
 
+    /** New world-space bodies (including offspring and thrown objects) need no fleet scan. */
+    void spawn(Entity entity) {
+        var nearby = byChunk.get(entity.chunkPosition().toLong());
+        if (nearby == null || !DeckResidents.eligible(entity) && !LooseCargo.supported(entity)) return;
+        var world = new Point(entity.getX(), entity.getY(), entity.getZ());
+        for (var ship : nearby) {
+            if (ship.isRemoved() || ship.travelling()) continue;
+            var at = ship.pose().local(world);
+            var size = ship.plan().size;
+            if (Math.abs(at.x()) >= size.halfWidth() || Math.abs(at.z()) >= size.halfLength()
+                    || at.y() < -1e-6 || at.y() >= size.height()) continue;
+            if (LooseCargo.supported(entity)) {
+                if (!LooseCargo.aboard(entity)) ship.drops.accept(entity, at, false);
+                return;
+            }
+            if (ship.residents.join(entity, at, false)) return;
+        }
+    }
+
+    static void enterBody(Entity entity) {
+        var docks = CabinColumns.of(entity.level()).docks;
+        if (docks.openings == 0) return;
+        var nearby = docks.byChunk.get(entity.chunkPosition().toLong());
+        if (nearby == null || !DeckResidents.eligible(entity)) return;
+        for (var ship : nearby) {
+            var ramp = ship.plan().opening;
+            if (ramp == null || ship.isRemoved() || ship.travelling()) continue;
+            var pose = ship.pose();
+            var at = pose.local(new Point(entity.getX(), entity.getY(), entity.getZ()));
+            if (ramp.enters(pose.local(new Point(entity.xo, entity.yo, entity.zo)), at,
+                    entity.getBbWidth() * .5, entity.getBbHeight()) && ship.residents.join(entity, at, false)) return;
+        }
+    }
+
     public static void enterCargo(Entity entity, Vec3 before) {
         var docks = CabinColumns.of(entity.level()).docks;
         if (docks.byChunk.isEmpty() || !LooseCargo.supported(entity)) return;
@@ -109,7 +146,7 @@ public final class DockIndex {
     public static List<VoxelShape> collisions(Entity p, Vec3 motion, List<VoxelShape> vanilla) {
         if (p.isSpectator() || p.isPassenger() || p.noPhysics) return vanilla;
         var docks = CabinColumns.of(p.level()).docks;
-        if (docks.byChunk.isEmpty()) return vanilla;
+        if (docks.openings == 0 || DeckResidents.aboard(p)) return vanilla;
         var nearby = docks.byChunk.get(p.chunkPosition().toLong());
         if (nearby == null) return vanilla;
         var player = p instanceof Player user ? user : null;

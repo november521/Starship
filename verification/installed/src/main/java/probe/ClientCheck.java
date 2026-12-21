@@ -107,6 +107,10 @@ public final class ClientCheck {
                 }
             } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
         }
+        if (DeckResidentsCheck.ENABLED && tick >= 84 && tick <= 165) {
+            var server = mc.getSingleplayerServer();
+            server.submit(() -> DeckResidentsCheck.step(server.overworld(), tick)).join();
+        }
         if (tick == 95) shot = "installed-deck";
         if (tick == 122) {
             p.setYRot(p.getYRot() + 180);
@@ -121,6 +125,7 @@ public final class ClientCheck {
             server.submit(() -> supplies(server.overworld(), true)).join();
             Files.writeString(Path.of("result.txt"), "PASS installed JAR with deck lab, new profile, 24 raw copper, "
                     + "iron pickaxe, 32 stone, 12 torches, 4 coal, orbit and stop "
+                    + (DeckResidentsCheck.ENABLED ? DeckResidentsCheck.report() : "")
                     + (DECK_MINING ? DeckMining.report() : "") + (DeckCargo.ENABLED ? DeckCargo.report() : "") + hash);
             mc.stop();
         }

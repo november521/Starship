@@ -56,6 +56,7 @@ public final class CabinEntity extends Entity {
     private final CabinInterior interior = new CabinInterior(this);
     private final CabinLayout layout = interior.layout;
     final CabinTravel flight = new CabinTravel(this);
+    final DeckResidents residents = new DeckResidents(this);
     final LooseCargo drops = new LooseCargo(this);
     public final CargoView cargo = new CargoView();
     private final Map<UUID, Member> crew = new LinkedHashMap<>();
@@ -140,6 +141,7 @@ public final class CabinEntity extends Entity {
     @Override public void sendPairingData(ServerPlayer player, Consumer<CustomPacketPayload> builder) {
         interior.pair(builder);
         drops.pair(builder);
+        residents.pair(builder);
         builder.accept(new CrewDelta(getId(), getUUID(), epoch(), true, crew.values().stream().map(m -> m.snapshot(pilot)).toList()));
         for (var member : crew.values()) member.dig.pair(this, builder);
     }
@@ -237,6 +239,7 @@ public final class CabinEntity extends Entity {
     public int epoch() { return entityData.get(EPOCH); }
     public int revision() { return interior.revision(); }
     public Map<Cell, BlockState> blocks() { return layout.view; }
+    public DeckResidents.Metrics residentMetrics() { return residents.metrics(); }
     public boolean activeRoom() { return interior.room() != null; }
     Workshop workshop() { return interior.room(); }
     public boolean travelling() { return flight.transferring(); }
@@ -281,7 +284,7 @@ public final class CabinEntity extends Entity {
         setPos(next.x(), next.y(), next.z());
         setYRot(Mth.wrapDegrees((float) next.yaw()));
         entityData.set(HEADING, getYRot());
-        if (plan().opening != null) CabinColumns.of(level()).docks.update(this);
+        if (!level().isClientSide || plan().opening != null) CabinColumns.of(level()).docks.update(this);
     }
 
     @Override public void lerpTo(double x, double y, double z, float yaw, float pitch, int steps) {
@@ -315,6 +318,7 @@ public final class CabinEntity extends Entity {
         if (owner != null) data.putUUID("DockOwner", owner);
         interior.save(data);
         data.put("Loose", drops.save());
+        if (residents.occupied()) data.put("Residents", residents.save());
     }
 
     @Override protected void readAdditionalSaveData(CompoundTag data) {
@@ -324,6 +328,7 @@ public final class CabinEntity extends Entity {
         entityData.set(HEADING, getYRot());
         interior.load(data);
         drops.load(data.getCompound("Loose"), plan().size);
+        residents.load(data.getCompound("Residents"));
     }
 
     public boolean contains(Player p) {
@@ -720,6 +725,7 @@ public final class CabinEntity extends Entity {
                 var seat = CabinSeat.of(vehicle);
                 if (seat != null && seat.ship() == this && seat.intersects(local, vehicle) && stop.test(vehicle)) return;
             }
+            if (residents.query(local, type, stop)) return;
         }
         if (!net.minecraft.world.entity.LivingEntity.class.isAssignableFrom(type))
             drops.query((ServerLevel) level(), local, stop);
@@ -732,7 +738,7 @@ public final class CabinEntity extends Entity {
     }
 
     boolean readyToMove() {
-        return interior.ready() && drops.ready((ServerLevel) level()) && crew.values().stream().allMatch(this::valid);
+        return interior.ready() && residents.ready() && drops.ready((ServerLevel) level()) && crew.values().stream().allMatch(this::valid);
     }
 
     void notice(String message) {
@@ -810,7 +816,7 @@ public final class CabinEntity extends Entity {
 
     @Override public void onAddedToLevel() {
         super.onAddedToLevel();
-        if (plan().opening != null) CabinColumns.of(level()).docks.update(this);
+        if (!level().isClientSide || plan().opening != null) CabinColumns.of(level()).docks.update(this);
     }
 
     @Override public void tick() {
@@ -822,7 +828,8 @@ public final class CabinEntity extends Entity {
             if (moved && plan().opening != null) CabinColumns.of(level()).docks.update(this);
             return;
         }
-        interior.tick(!crew.isEmpty());
+        residents.restore();
+        interior.tick(!crew.isEmpty() || residents.occupied());
         // Publish the contact pose for one tick before returning control to vanilla. Otherwise the
         // client receives a later ship transform and integrates its release velocity in the same frame.
         var passengers = List.copyOf(crew.values());
@@ -830,9 +837,10 @@ public final class CabinEntity extends Entity {
             if (!valid(m)) leave(m.player, false);
             else if (m.departure != null) stepOff(m, m.departure);
         }
-        var before = plan().opening == null && drops.empty() ? null : pose();
+        var before = plan().opening == null && drops.empty() && !residents.occupied() ? null : pose();
         boolean committed = flight.tick(crew.keySet());
         if (committed) entityData.set(EPOCH, epoch() + 1);
+        residents.carry(before, committed);
         for (var m : crew.values()) {
             if (committed) {
                 m.inputs.reset();
@@ -862,6 +870,7 @@ public final class CabinEntity extends Entity {
         if (crew.size() > 1 && !travelling() && !committed) contacts();
         publishCrew(committed);
         drops.tick(before, committed);
+        residents.flush(committed);
     }
 
     // A fixed cap of eight crew gives at most 28 cheap tests, regardless of room size.
@@ -892,6 +901,7 @@ public final class CabinEntity extends Entity {
         CabinColumns.of(level()).docks.remove(this);
         flight.release();
         drops.close();
+        residents.close();
         if (!level().isClientSide && getRemovalReason() != null && getRemovalReason().shouldDestroy()) {
             for (var m : List.copyOf(crew.values())) leave(m.player, true);
         }

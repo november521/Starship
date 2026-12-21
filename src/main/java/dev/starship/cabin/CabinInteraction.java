@@ -12,7 +12,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.MobBucketItem;
+import net.minecraft.world.item.HangingEntityItem;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
@@ -115,8 +115,6 @@ public final class CabinInteraction {
                 || player instanceof ServerPlayer server && (!ShipAccess.aboard(server) || !ship.nearby(server, 2))
                 || !ship.prepareUse())
             return InteractionResult.FAIL;
-        // Storage has no population for live mobs. Do not consume a filled mob bucket.
-        if (player.getItemInHand(hand).getItem() instanceof MobBucketItem) return unsupported(player);
         return scoped(ship, player, null, original);
     }
 
@@ -151,6 +149,9 @@ public final class CabinInteraction {
             var result = CabinMenus.interact(room.grid.cabin, player, hit.block(), () -> {
                 if (!stack.isItemEnabled(room.level.enabledFeatures()) || !room.level.mayInteract(player, target.getBlockPos()))
                     return InteractionResult.FAIL;
+                // Fixed anchors require a backing block for their entire lifetime. These items
+                // consume a stack even if entity admission fails, so decline before use.
+                if (stack.getItem() instanceof HangingEntityItem) return unsupported(player);
                 // Sleeping here would set a spawn point outside playable terrain.
                 if (room.state(hit.block()).getBlock() instanceof BedBlock
                         && (!secondary || player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()))

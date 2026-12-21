@@ -93,20 +93,29 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
 
     public AABB localBounds(Entity entity) {
         var body = cabin.body(entity);
-        if (body == null) return entity.getBoundingBox();
+        if (body == null) {
+            var resident = DeckResidents.of(entity);
+            return resident == null ? entity.getBoundingBox() : resident.box(entity.getBoundingBox());
+        }
         var bounds = body.bounds();
         return new AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ())
                 .move(address.x() + .5, CabinAddress.FLOOR, address.z());
     }
 
     public void displace(Entity entity, Direction direction, double distance) {
-        cabin.displace(entity, direction, distance);
+        var resident = DeckResidents.of(entity);
+        if (resident == null) {
+            cabin.displace(entity, direction, distance);
+            return;
+        }
+        var motion = net.minecraft.world.phys.Vec3.atLowerCornerOf(direction.getNormal()).scale(distance);
+        resident.push(motion);
     }
 
     /** Only overwrite velocity parallel to the moving face, in the ship's axes. */
     public void launch(Entity entity, Direction axis) {
         var body = cabin.body(entity);
-        if (body == null) return;
+        if (body == null && !DeckResidents.aboard(entity)) return;
         if (entity instanceof Player) {
             body.launch(axis.getStepX(), axis.getStepY(), axis.getStepZ());
         } else {

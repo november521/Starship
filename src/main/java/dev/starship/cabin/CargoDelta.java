@@ -21,7 +21,9 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
     private static final StreamCodec<FriendlyByteBuf, CargoDelta> CODEC = StreamCodec.of(CargoDelta::write, CargoDelta::read);
     private static final int LIMIT = 96;
 
-    record Mark(int entity, UUID uuid, boolean orb, Point at) {}
+    record Mark(int entity, UUID uuid, boolean orb, boolean resident, Point at) {
+        Mark(int entity, UUID uuid, boolean orb, Point at) { this(entity, uuid, orb, false, at); }
+    }
 
     @Override public Type<CargoDelta> type() { return TYPE; }
 
@@ -39,7 +41,7 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
         buf.writeVarInt(msg.ship).writeUUID(msg.owner).writeVarInt(msg.epoch).writeByte(msg.changes.size());
         for (var change : msg.changes) {
             var at = change.at;
-            buf.writeVarInt(change.entity).writeUUID(change.uuid).writeByte((change.orb ? 2 : 0) | (at == null ? 0 : 1));
+            buf.writeVarInt(change.entity).writeUUID(change.uuid).writeByte((change.resident ? 4 : 0) | (change.orb ? 2 : 0) | (at == null ? 0 : 1));
             if (at != null) buf.writeFloat((float) at.x()).writeFloat((float) at.y()).writeFloat((float) at.z());
         }
     }
@@ -56,7 +58,7 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
             UUID uuid = buf.readUUID();
             Point at = null;
             int flags = buf.readUnsignedByte();
-            if ((flags & ~3) != 0) throw new DecoderException("Invalid cargo type");
+            if (flags > 5) throw new DecoderException("Invalid cargo type");
             if ((flags & 1) != 0) {
                 float x = buf.readFloat(), y = buf.readFloat(), z = buf.readFloat();
                 if (!(Math.abs(x) <= size.halfWidth() && y >= -.001 && y <= size.height()
@@ -64,7 +66,7 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
                     throw new DecoderException("Cargo outside ship");
                 at = new Point(x, y, z);
             }
-            list.add(new Mark(entity, uuid, (flags & 2) != 0, at));
+            list.add(new Mark(entity, uuid, (flags & 2) != 0, (flags & 4) != 0, at));
         }
         return new CargoDelta(ship, id, epoch, List.copyOf(list));
     }

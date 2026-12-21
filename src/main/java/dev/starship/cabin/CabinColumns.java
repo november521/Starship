@@ -42,13 +42,20 @@ public final class CabinColumns {
 
     public static void onSpawn(EntityJoinLevelEvent event) {
         var entity = event.getEntity();
-        if (event.getLevel().isClientSide || !reserved(entity.chunkPosition().toLong())) return;
+        if (event.getLevel().isClientSide) return;
+        if (!reserved(entity.chunkPosition().toLong())) {
+            if (!event.loadedFromDisk()) of(event.getLevel()).docks.spawn(entity);
+            return;
+        }
         var column = of(event.getLevel()).at(entity.blockPosition());
         if (column != null && (entity instanceof ItemEntity || entity instanceof net.minecraft.world.entity.ExperienceOrb)) {
             var local = column.address.local(entity.getX(), entity.getY(), entity.getZ());
             if (!column.cabin.drop(entity, local)) event.setCanceled(true);
         } else if (column != null && entity instanceof CabinSeat.Vehicle mount) {
             if (!CabinSeat.attach(column, entity, mount)) event.setCanceled(true);
+        } else if (column != null && column.ticking(entity.blockPosition())) {
+            var local = column.address.local(entity.getX(), entity.getY(), entity.getZ());
+            if (!column.cabin.residents.join(entity, local, true)) event.setCanceled(true);
         } else {
             // Storage coordinates must never acquire their own population or terrain tickets.
             event.setCanceled(true);

@@ -122,6 +122,7 @@ soundCategory_master:0.0
                     def expectedHash = deckCheck ? deckHash : 'd356e007ee24af5515eced6cda78858f42a3aa548d0c0e3566d1b8ce3a668c55'
                     if (!demo.isFile() || digest(demo) != expectedHash)
                         throw new GradleException('Missing or changed hangar test save')
+                    if (providers.gradleProperty("deckResidents").isPresent()) task.systemProperty('probe.deckResidents', 'true')
                     if (deckCheck) task.systemProperty('probe.deck', 'true')
                     if (deckMining) task.systemProperty('probe.deckMining', 'true')
                     if (deckFlight) task.systemProperty('probe.deckFlight', 'true')

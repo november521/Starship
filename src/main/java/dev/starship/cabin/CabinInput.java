@@ -20,7 +20,7 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 public record CabinInput(int entity, int epoch, int session, int sequence, int keys, float yaw, float pitch,
                          int action, int block, int adjacent, int observed, int neighbour, int prediction) implements CustomPacketPayload {
     // The last click field carries either the placement neighbour or a local break prediction id.
-    static final String VERSION = "14";
+    static final String VERSION = "15";
     public static final int MOVE = 0, USE = 1, BREAK = 2, FINISH = 3, ABORT = 4, USE_OFF = 5, SECONDARY = Walker.SNEAK;
     private static final Type<CabinInput> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cabin"));
     private static final StreamCodec<FriendlyByteBuf, CabinInput> CODEC = StreamCodec.of(

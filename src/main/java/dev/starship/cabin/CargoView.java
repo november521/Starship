@@ -12,9 +12,9 @@ import net.minecraft.world.phys.Vec3;
 public final class CargoView {
     private static final class Entry {
         final UUID uuid;
-        final boolean orb;
+        final boolean orb, resident;
         Point feet, previous;
-        Entry(UUID uuid, boolean orb) { this.uuid = uuid; this.orb = orb; }
+        Entry(CargoDelta.Mark mark) { uuid = mark.uuid(); orb = mark.orb(); resident = mark.resident(); }
     }
 
     private final Int2ObjectOpenHashMap<Entry> tracked = new Int2ObjectOpenHashMap<>();
@@ -33,8 +33,8 @@ public final class CargoView {
             if (mark.at() == null) {
                 if (e != null && e.orb == mark.orb() && e.uuid.equals(mark.uuid())) tracked.remove(mark.entity());
             } else {
-                if (e == null || e.orb != mark.orb() || !e.uuid.equals(mark.uuid())) {
-                    e = new Entry(mark.uuid(), mark.orb());
+                if (e == null || e.orb != mark.orb() || e.resident != mark.resident() || !e.uuid.equals(mark.uuid())) {
+                    e = new Entry(mark);
                     tracked.put(mark.entity(), e);
                 }
                 e.feet = mark.at();
@@ -52,13 +52,14 @@ public final class CargoView {
             // The ship and the original vanilla entity can start tracking in either order.
             // Experience orbs use a dedicated vanilla spawn packet which does not send their UUID.
             if (e.orb ? !(entity instanceof ExperienceOrb)
-                    : !(entity instanceof ItemEntity && entity.getUUID().equals(e.uuid))) {
+                    : entity == null || !entity.getUUID().equals(e.uuid) || entity.isPassenger()
+                    || !(e.resident ? DeckResidents.eligible(entity) : entity instanceof ItemEntity)) {
                 e.previous = null;
                 continue;
             }
             var world = pose.world(e.feet);
             var old = e.previous == null ? world : before.world(e.previous);
-            entity.setDeltaMovement(Vec3.ZERO);
+            if (!e.resident) entity.setDeltaMovement(Vec3.ZERO);
             entity.setPos(world.x(), world.y(), world.z());
             entity.xOld = entity.xo = old.x();
             entity.yOld = entity.yo = old.y();
