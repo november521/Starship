@@ -1,0 +1,15 @@
+plugins { id 'java-library' }
+apply from: rootProject.file('gradle/java.gradle')
+apply from: rootProject.file('gradle/core-only.gradle')
+
+dependencies {
+    testImplementation "com.tngtech.archunit:archunit:${archunit_version}"
+}
+
+test {
+    useJUnitPlatform()
+    // Scan this smaller artifact independently of the assembled game JAR.
+    def artifact = tasks.jar.archiveFile
+    inputs.file(artifact)
+    systemProperty 'starship.space.jar', artifact.get().asFile
+}

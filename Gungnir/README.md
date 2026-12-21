@@ -19,13 +19,13 @@
 
 ## 在模组里试飞
 
-[全舰](../docs/flight/gungnir.png) · [舰桥](../docs/flight/gungnir-bridge.png) · [转向中的仪表](../docs/flight/gungnir-turn.png) · [放置预览](../docs/flight/gungnir-guide.png) · [玻璃井](../docs/flight/gungnir-glass.png) · [120 格方块版](../docs/flight/gungnir-schematic.png)
+[全舰](../docs/flight/gungnir.png) · [舰桥](../docs/flight/gungnir-bridge.png) · [转向中的仪表](../docs/flight/gungnir-turn.png) · [玻璃井](../docs/flight/gungnir-glass.png) · [120 格方块版](../docs/flight/gungnir-schematic.png)
 
 1. 使用 Minecraft Java 1.21.1、NeoForge 21.1.248 和 Java 21。将 `starship-0.1.0-alpha.7.jar` 放进实例的 `mods` 文件夹，同一实例只保留一个 Starship 版本。完整包里的其他文件不必放入游戏。
 2. 建立允许命令的创造模式测试世界，需要权限等级 2。建议在开阔高空、视距至少 10 个区块时试飞，等待附近地形加载。
 3. 输入 `/starship spawn gungnir`。舰体侧向生成，中心在玩家前方 38.5 格、上方 18 格处。默认的 `/starship spawn` 仍生成白昼号。
 4. 在舰体中心 64 格内输入 `/starship cabin` 登上最近一艘舰的舰桥。登舰点就是升降台，轻按 X 下一层，轻按空格上一层，松开再按可继续换层。走出升降台后，空格恢复跳跃。
-5. 在工坊或货舱手持书架，对准中央通道旁的浅色地板。第一人称下青色角标标出目标格。右键放置、左键移除，F1 隐藏角标。装修不消耗物品，也不产生掉落。
+5. 在工坊或货舱手持书架，对准中央通道旁的浅色地板。右键放置、左键移除。装修不消耗物品，也不产生掉落。
 6. 输入 `/starship pilot` 驾驶。W 和 S 前进或倒车，A 和 D 转向，空格上升，X 下降，B 制动。G 开始同维度 4,096 格巡航。驾驶员转入客舱会停车。仪表的 HDG 为航向，M/S 显示估算航速，超过三位时显示 `>>>`。
 7. Shift 离舰，留意高度。`/starship remove` 会永久删除最近的可移除空舰和它的装修。试飞前先备份已有世界。
 

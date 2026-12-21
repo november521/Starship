@@ -1,6 +1,16 @@
 package dev.starship;
 
 import dev.starship.command.ShipCommands;
+import dev.starship.cabin.CabinEntity;
+import dev.starship.cabin.CabinColumns;
+import dev.starship.cabin.CabinSeat;
+import dev.starship.cabin.CabinInput;
+import dev.starship.cabin.CrewReturn;
+import dev.starship.cabin.DockIndex;
+import dev.starship.cabin.DeckResidents;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import dev.starship.core.design.DaylightSpec;
 import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.design.ShipSpec;
@@ -26,6 +36,9 @@ public final class Starship {
             registerShip("daylight", DaylightSpec.INSTANCE);
     public static final DeferredHolder<EntityType<?>, EntityType<ShipEntity>> GUNGNIR =
             registerShip("gungnir", GungnirSpec.INSTANCE);
+    public static final DeferredHolder<EntityType<?>, EntityType<CabinEntity>> CABIN =
+            TYPES.register("test_cabin", () -> EntityType.Builder.of(CabinEntity::new, MobCategory.MISC)
+                    .sized(1, 1).fireImmune().clientTrackingRange(12).updateInterval(1).build(ID + ":test_cabin"));
 
     private static DeferredHolder<EntityType<?>, EntityType<ShipEntity>> registerShip(String id, ShipSpec spec) {
         return TYPES.register(id, () -> EntityType.Builder.<ShipEntity>of(
@@ -39,11 +52,37 @@ public final class Starship {
         TYPES.register(bus);
         bus.addListener(ShipProtocol::register);
         bus.addListener(CruiseProtocol::register);
+        bus.addListener(CabinInput::register);
+        NeoForge.EVENT_BUS.addListener(CabinColumns::onSpawn);
+        NeoForge.EVENT_BUS.addListener(DeckResidents::ticked);
+        NeoForge.EVENT_BUS.addListener(CabinSeat::onMount);
+        NeoForge.EVENT_BUS.addListener(CrewReturn::login);
+        NeoForge.EVENT_BUS.addListener(Starship::onToss);
+        NeoForge.EVENT_BUS.addListener(Starship::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);
         NeoForge.EVENT_BUS.addListener(new ShipCommands(DAYLIGHT, GUNGNIR)::register);
     }
 
+    private static void onToss(ItemTossEvent event) {
+        if (event.getPlayer() instanceof ServerPlayer p) {
+            var cabin = CabinEntity.current(p);
+            if (cabin != null) cabin.toss(p, event.getEntity());
+        }
+    }
+
+    private static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer p) {
+            if (CrewReturn.tick(p)) return;
+            var cabin = CabinEntity.current(p);
+            if (cabin == null) DockIndex.sample(p);
+            // Player.doTick only sees terrain. Restore the deck contact for native game mode and movement.
+            else if (!p.isPassenger()) CabinEntity.applyFooting(p, cabin.supported(p));
+        }
+    }
+
     private static void onLeave(EntityLeaveLevelEvent event) {
+        DeckResidents.removed(event.getEntity());
+        if (event.getEntity() instanceof ServerPlayer player) CrewReturn.leave(player, event.getLevel());
         if (!event.getLevel().isClientSide && event.getEntity() instanceof ShipEntity ship) ship.releaseCruise();
     }
 }

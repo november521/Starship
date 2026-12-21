@@ -60,6 +60,18 @@ class ArchitectureTest {
         slices().matching("dev.starship.core.(*)..").should().beFreeOfCycles().check(mod);
     }
 
+    @Test void testCabinIsAnOptInAdapterAndTheSpaceSolverStaysIndependent() {
+        classes().that().resideInAPackage("dev.starship.space..")
+                .should().onlyDependOnClassesThat().resideInAnyPackage(
+                        "java..", "dev.starship.space..", "dev.starship.core.geometry..").check(mod);
+        noClasses().that().resideInAnyPackage("dev.starship.ship..", "dev.starship.navigation..",
+                        "dev.starship.storage..", "dev.starship.platform..")
+                .should().dependOnClassesThat().resideInAPackage("dev.starship.cabin..").check(mod);
+        noClasses().that().resideInAPackage("dev.starship.cabin..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "dev.starship", "dev.starship.command..", "dev.starship.network..").check(mod);
+    }
+
     @Test void flightAndInteriorRemainIndependent() {
         noClasses().that().resideInAPackage("dev.starship.core.flight..")
                 .should().dependOnClassesThat().resideInAPackage("dev.starship.core.interior..").check(mod);

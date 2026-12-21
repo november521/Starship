@@ -1,0 +1,24 @@
+// Resolve the allowed artifact independently of the classpaths under test.
+// A second project dependency, file dependency or transitive library must fail.
+def geometry = dependencies.project(path: ':core', configuration: 'geometryElements')
+dependencies.add('api', geometry)
+def allowed = configurations.detachedConfiguration(geometry.copy())
+allowed.transitive = false
+
+def main = sourceSets.main
+def unexpectedCompile = main.compileClasspath - allowed
+def unexpectedRuntime = main.runtimeClasspath - main.output - allowed
+def verifyCoreOnly = tasks.register('verifyCoreOnly') {
+    group = 'verification'
+    description = 'Allow only the geometry API of :core on production classpaths.'
+    inputs.files(unexpectedCompile, unexpectedRuntime)
+    doLast {
+        def violations = [compile: unexpectedCompile.files, runtime: unexpectedRuntime.files]
+                .findAll { scope, entries -> !entries.empty }
+        if (!violations.isEmpty()) {
+            throw new GradleException("${path} allows only :core geometry in production. Unexpected dependencies: ${violations}")
+        }
+    }
+}
+
+check.dependsOn verifyCoreOnly
