@@ -34,8 +34,9 @@ final class MiningSmoke {
     private static final String[] MODS = {"create:depot", "mekanism:metallurgic_infuser", "ae2:drive"};
     private static boolean down;
     private static Field grab;
-    private static int tick, experience;
-    private static String proof;
+    private static int tick, experience, scatterTick = -1;
+    private static String proof, feedback;
+    private static MiningProbe probe;
     private static UUID id;
 
     static boolean held() { return down; }
@@ -136,6 +137,11 @@ final class MiningSmoke {
         }
         if (modded) { modded(mc, ship); return; }
         if (tick >= 512 && tick < 527) aim(mc, ship, TEST);
+        if (probe != null && probe.sample(mc)) {
+            ClientSmoke.shot(mc, "mining-burst");
+            scatterTick = tick + 3;
+        }
+        if (tick == scatterTick) ClientSmoke.shot(mc, "mining-scatter");
         switch (tick) {
             case 70 -> hold(mc, "minecraft:oak_door");
             case 83 -> use(mc, ship, DOOR, 0);
@@ -147,6 +153,13 @@ final class MiningSmoke {
             case 112 -> {
                 aim(mc, ship, UPPER);
                 KeyMapping.click(mc.options.keyPickItem.getKey());
+            }
+            case 120 -> {
+                aim(mc, ship, UPPER);
+                check(p.getMainHandItem().is(Items.OAK_DOOR)
+                        && !ship.selection(UPPER).outline().isEmpty()
+                        && ship.selection(TEST).outline().isEmpty(), "selected door with block in hand");
+                ClientSmoke.shot(mc, "mining-aim");
             }
             case 124 -> {
                 check(p.getMainHandItem().is(Items.OAK_DOOR), "pick block " + p.getMainHandItem());
@@ -171,12 +184,15 @@ final class MiningSmoke {
             case 218 -> attack(mc, ship, TEST);
             case 235 -> {
                 server.submit(MiningChecks::permit).join();
-                check(ship.blocks().get(TEST).is(Blocks.IRON_BLOCK) && ship.damage.cracks().isEmpty(), "veto");
+                check(ship.blocks().get(TEST).is(Blocks.IRON_BLOCK) && !ship.hidden(TEST)
+                        && !ship.selection(TEST).outline().isEmpty() && ship.damage.cracks().isEmpty(), "veto");
+                aim(mc, ship, TEST);
                 hold(mc, "minecraft:diamond_sword");
             }
             case 249 -> attack(mc, ship, TEST);
+            case 250 -> check(!ship.hidden(TEST), "creative sword predicted a removal");
             case 265 -> {
-                check(ship.blocks().get(TEST).is(Blocks.IRON_BLOCK), "sword");
+                check(ship.blocks().get(TEST).is(Blocks.IRON_BLOCK) && !ship.hidden(TEST), "sword");
                 hold(mc, "minecraft:air");
             }
             case 280 -> attack(mc, ship, TEST);
@@ -228,6 +244,7 @@ final class MiningSmoke {
             }
             case 565 -> {
                 mc.gui.getChat().clearMessages(false);
+                probe = new MiningProbe(mc, ship, TEST, true);
                 attack(mc, ship, TEST);
             }
             case 574 -> {
@@ -235,6 +252,8 @@ final class MiningSmoke {
                 ClientSmoke.shot(mc, "mining-orbit");
             }
             case 602 -> {
+                feedback = probe.finish();
+                probe = null;
                 check(!ship.blocks().containsKey(TEST) && ship.damage.cracks().isEmpty()
                         && p.getMainHandItem().getDamageValue() == 1, "ore or tool");
                 experience = server.submit(() -> {
@@ -289,7 +308,7 @@ final class MiningSmoke {
                 }).join();
                 proof = "PASS native pick, door, bed, protection, creative sword, bedrock, "
                         + "tool swap, aim abort, airborne speed 1.2 vs grounded 6, 1 diamond, XP=" + experience
-                        + ", durability=1, cross-chunk double chest 7 emeralds + 13 gold, orbit. " + detail;
+                        + ", durability=1, cross-chunk double chest 7 emeralds + 13 gold, orbit. " + detail + " " + feedback;
                 p.connection.sendCommand("starship g0 leave");
             }
         }

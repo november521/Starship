@@ -28,6 +28,7 @@ public final class CabinMining {
     private ItemStack tool;
     private BlockState state;
     private int stage, finishUntil, epoch;
+    private CabinInput pending;
 
     CabinMining(ServerPlayer player) { this.player = player; }
 
@@ -40,13 +41,20 @@ public final class CabinMining {
             builder.accept(new BreakDelta(ship.getId(), ship.getUUID(), epoch, player.getId(), cell, state, stage));
     }
 
-    void start(CabinEntity ship, CabinInterior interior, Deck.Hit hit) {
+    void start(CabinEntity ship, CabinInterior interior, Deck.Hit hit, CabinInput input) {
         cancel(ship);
         var room = interior.room();
-        if (room == null || !room.grid.size.contains(hit.block()) || hit.adjacent() == null) return;
+        if (room == null || !room.grid.size.contains(hit.block()) || hit.adjacent() == null) {
+            input.reject(player);
+            return;
+        }
         var original = room.state(hit.block());
         var direction = CabinInteraction.face(hit);
-        if (original.isAir() || direction == null) return;
+        if (original.isAir() || direction == null) {
+            input.reject(player);
+            return;
+        }
+        pending = input.prediction() > 0 ? input : null;
         cell = hit.block();
         pos = room.pos(cell);
         face = direction;
@@ -60,6 +68,9 @@ public final class CabinMining {
             complete(ship, interior);
         } else if (mode().starship$progress(pos) < 0 || player.isCreative()) {
             clear(ship);
+        } else if (pending != null) {
+            // Client expected instant mining but the authoritative tool/footing did not allow it.
+            cancel(ship);
         } else {
             // A left click may toggle a property such as lit redstone ore.
             state = room.state(cell);
@@ -67,8 +78,13 @@ public final class CabinMining {
         }
     }
 
-    void finish(CabinEntity ship, Deck.Hit hit) {
-        if (active() && cell.equals(hit.block()) && finishUntil < 0) finishUntil = ship.tickCount + 3;
+    void finish(CabinEntity ship, Deck.Hit hit, CabinInput input) {
+        if (!active() || !cell.equals(hit.block()) || finishUntil >= 0) {
+            input.reject(player);
+            return;
+        }
+        pending = input.prediction() > 0 ? input : null;
+        finishUntil = ship.tickCount + 3;
     }
 
     void tick(CabinEntity ship, CabinInterior interior, float yaw, float pitch) {
@@ -89,7 +105,9 @@ public final class CabinMining {
         int actual = mode().starship$progress(pos);
         if (actual < 0) { clear(ship); return; }
         if (finishUntil >= 0) {
-            if (actual >= 10) {
+            // Vanilla accepts STOP at 70% and checks the actual speed again in the game mode.
+            // Keep a short grace period below that, never a detached delayed destroy.
+            if (actual >= 7) {
                 action(ship, Action.STOP_DESTROY_BLOCK);
                 if (room.state(cell).getBlock() != state.getBlock()) complete(ship, interior);
                 else cancel(ship);
@@ -125,6 +143,7 @@ public final class CabinMining {
     }
 
     private void complete(CabinEntity ship, CabinInterior interior) {
+        pending = null;
         BreakDelta.send(ship, player, cell, state, BreakDelta.BROKEN);
         stage = -1;
         clear(ship);
@@ -134,6 +153,10 @@ public final class CabinMining {
     private void clear(CabinEntity ship) {
         if (!active()) return;
         mode().starship$clear(pos);
+        if (pending != null) {
+            pending.reject(player);
+            pending = null;
+        }
         if (stage >= 0) BreakDelta.send(ship, player, cell, state, BreakDelta.CLEAR);
         cell = null;
         pos = null;

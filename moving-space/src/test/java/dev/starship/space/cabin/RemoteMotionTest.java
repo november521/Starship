@@ -43,6 +43,21 @@ class RemoteMotionTest {
         assertTrue(shown.shown().state().supported());
     }
 
+    @Test void fivePosesArrivingTogetherAtTakeoffPreserveEveryJumpStep() {
+        var shown = new RemoteMotion(step(FORWARD));
+        var burst = new ArrayList<Sample>();
+        for (int i = 0; i < 5; i++) burst.add(step(FORWARD | (i == 0 ? JUMP : 0)));
+        for (var sample : burst) assertTrue(shown.offer(sample));
+        for (var sample : burst) {
+            double y = shown.shown().state().feet().y();
+            shown.advance();
+            assertEquals(sample, shown.shown());
+            assertTrue(shown.shown().state().feet().y() - y <= .420001);
+        }
+        shown.advance();
+        assertEquals(burst.getLast(), shown.shown());
+    }
+
     @Test void aSingleStepShouldNeverBeStrandedOrInventExtraTravel() {
         var rest = step(0);
         var shown = new RemoteMotion(rest);
@@ -81,8 +96,7 @@ class RemoteMotionTest {
         assertFalse(shown.fits(deck)); // the middle standing pose is now obstructed
         deck.set(lintel, 0);
         assertTrue(shown.fits(deck));
-        assertTrue(shown.offer(step(FORWARD)));
-        assertTrue(shown.offer(step(FORWARD)));
+        for (int i = 0; i < 4; i++) assertTrue(shown.offer(step(FORWARD)));
         assertFalse(shown.offer(step(FORWARD)));
     }
 }

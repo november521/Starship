@@ -16,15 +16,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -47,39 +43,6 @@ final class CabinLayout {
     private int wet;
     boolean hasFluids() { return wet != 0; }
     final Map<Cell, BlockState> view = Collections.unmodifiableMap(cells);
-
-    static BlockState material(ItemStack stack) {
-        if (!(stack.getItem() instanceof BlockItem item)) return null;
-        var state = item.getBlock().defaultBlockState();
-        return allowed(state) ? state : null;
-    }
-
-    record Placement(Cell cell, BlockState state) {}
-
-    /** Match the vanilla slab face rule, including a second slab on the far side of the target face. */
-    Placement placement(Deck.Hit hit, BlockState material) {
-        var target = hit.adjacent();
-        if (target == null || material == null) return null;
-        if (material.getBlock() instanceof SlabBlock) {
-            int dy = target.y() - hit.block().y();
-            boolean upperHalf = hit.contact().y() - hit.block().y() > .5;
-            var clicked = cells.get(hit.block());
-            if (clicked != null && clicked.is(material.getBlock())) {
-                var type = clicked.getValue(SlabBlock.TYPE);
-                if (type == SlabType.BOTTOM && (dy > 0 || dy == 0 && upperHalf)
-                        || type == SlabType.TOP && (dy < 0 || dy == 0 && !upperHalf))
-                    return new Placement(hit.block(), clicked.setValue(SlabBlock.TYPE, SlabType.DOUBLE));
-            }
-            var adjacent = cells.get(target);
-            if (adjacent != null && adjacent.is(material.getBlock()) && adjacent.getValue(SlabBlock.TYPE) != SlabType.DOUBLE)
-                return new Placement(target, adjacent.setValue(SlabBlock.TYPE, SlabType.DOUBLE));
-            if (dy < 0 || dy == 0 && upperHalf) material = material.setValue(SlabBlock.TYPE, SlabType.TOP);
-        }
-        var clicked = cells.get(hit.block());
-        if (clicked != null && clicked.canBeReplaced()) return new Placement(hit.block(), material);
-        var adjacent = cells.get(target);
-        return plan.size.contains(target) && (adjacent == null || adjacent.canBeReplaced()) ? new Placement(target, material) : null;
-    }
 
     /** A data pack may opt specific blocks out. No class, namespace, cube or machine filter. */
     static boolean allowed(BlockState state) {

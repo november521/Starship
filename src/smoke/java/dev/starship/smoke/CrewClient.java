@@ -37,7 +37,10 @@ final class CrewClient {
     private static final Path DIR = Path.of("../server-crew");
     private static final StringBuilder rows = new StringBuilder("tick,x,y,z,step,otherX,otherY,otherZ,bodyError,headError,otherLegSpeed\n");
     private static boolean single, bulk;
-    private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing, pushing;
+    private static MiningProbe probe;
+    private static String feedback;
+    private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing, watching, pushing;
+    private static boolean sawRemoteCrack;
     private static final Cell TARGET = new Cell(0, 0, 1);
     private static Point previous, previousOther;
     private static double maxOtherStep, maxOtherRise;
@@ -115,9 +118,13 @@ final class CrewClient {
         }
     }
 
-    private static void report(String s) throws IOException {
+    private static void note(String s) throws IOException {
         Files.writeString(DIR.resolve(NAME + ".txt"), s);
         System.out.println(NAME + " " + s);
+    }
+
+    private static void report(String s) throws IOException {
+        note(s);
         phase++;
     }
 
@@ -166,19 +173,29 @@ final class CrewClient {
                 report("DONE " + feet.x() + " " + feet.y() + " " + feet.z());
             }
         }
-        if (phase == 4 && command.equals("SHARE")) {
+        if (phase == 4 && command.startsWith("SHARE")) {
             if (ship == null || p.isCreative() || !p.getMainHandItem().is(Items.DIAMOND_PICKAXE)
                     || ship.blocks().get(TARGET) == null) return;
+            // The two JVMs have independent tick counters. Neither key is released before both
+            // clients have actually checked the same crack count, even if a window misses a frame.
+            if (sharing == 50 && !command.equals("SHARE_ONE")) return;
+            if (sharing == 80 && !command.equals("SHARE_NONE")) return;
             switch (++sharing) {
                 case 10 -> MiningSmoke.attack(mc, ship, TARGET);
                 case 50 -> {
                     check(ship.damage.miners(TARGET) == 2 && ship.damage.stageAt(TARGET) > 0,
                             "missing simultaneous cracks " + ship.damage.cracks());
+                    note("TWO_MINERS");
+                }
+                case 51 -> {
                     if (!MATE) MiningSmoke.release(mc);
                 }
                 case 80 -> {
                     check(ship.damage.miners(TARGET) == 1 && ship.damage.stageAt(TARGET) > 0,
                             "one player stopped both miners " + ship.damage.cracks());
+                    note("ONE_MINER");
+                }
+                case 81 -> {
                     if (MATE) MiningSmoke.release(mc);
                 }
                 case 104 -> {
@@ -190,16 +207,42 @@ final class CrewClient {
         }
         if (phase == 5 && command.equals("RACE")) {
             check(ship != null, "lost cabin before contested break");
+            if (racing == 0) probe = new MiningProbe(mc, ship, TARGET, false);
+            probe.sample(mc);
             switch (++racing) {
                 case 12 -> MiningSmoke.attack(mc, ship, TARGET);
                 case 41 -> MiningSmoke.release(mc);
                 case 64 -> {
                     check(ship.damage.cracks().isEmpty() && !ship.blocks().containsKey(TARGET), "ghost block or damage");
+                    feedback = probe.finish();
                     report("MINED");
                 }
             }
         }
-        if (phase == 6 && command.equals("PUSH")) {
+        if (phase == 6 && command.startsWith("WATCH")) {
+            check(ship != null, "lost cabin before watching");
+            if (watching == 0) {
+                var state = ship.blocks().get(TARGET);
+                if (state == null || !state.is(Blocks.STONE)) return;
+                probe = new MiningProbe(mc, ship, TARGET, false);
+                note("WATCHING");
+                watching++;
+            }
+            probe.sample(mc);
+            if (!command.equals("WATCH_GO")) return;
+            if (MATE && ship.damage.stageAt(TARGET) >= 0) sawRemoteCrack = true;
+            switch (++watching) {
+                case 8 -> { if (!MATE) MiningSmoke.attack(mc, ship, TARGET); }
+                case 22 -> { if (!MATE) MiningSmoke.release(mc); }
+                case 48 -> {
+                    check(ship.damage.cracks().isEmpty() && !ship.blocks().containsKey(TARGET), "observed ghost");
+                    check(!MATE || sawRemoteCrack, "observer missed remote crack");
+                    feedback += (MATE ? " observer " : " miner ") + probe.finish(MATE);
+                    report("OBSERVED");
+                }
+            }
+        }
+        if (phase == 7 && command.equals("PUSH")) {
             check(ship != null, "lost cabin before push");
             if (!ship.blocks().containsKey(new Cell(2, 0, -2))) return;
             switch (++pushing) {
@@ -220,7 +263,7 @@ final class CrewClient {
                 }
             }
         }
-        if (phase == 7 && command.equals("HANGAR") && ship != null && ship.blocks().size() == HangarLink.SIZE) {
+        if (phase == 8 && command.equals("HANGAR") && ship != null && ship.blocks().size() == HangarLink.SIZE) {
             var first = ship.blocks().get(HangarLink.patch(0));
             var last = ship.blocks().get(HangarLink.patch(47));
             if (first.is(Blocks.GRAY_CONCRETE)) {
@@ -235,8 +278,8 @@ final class CrewClient {
                 report("UPDATED");
             }
         }
-        if (phase == 8 && command.equals("FINISH")) {
-            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 wallPush=settled hangar=13712 single+bulk=observed samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
+        if (phase == 9 && command.equals("FINISH")) {
+            var result = "PASS " + NAME + " " + feedback + " cracks=2->1->0 contestedRemoval=1 wallPush=settled hangar=13712 single+bulk=observed samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
                     + " maxOtherStep=" + maxOtherStep + " maxOtherRise=" + maxOtherRise
                     + " firstStep=" + firstStep + " maxStep=" + maxStep + " legSamples=" + legs + " crouchSamples=" + crouches
                     + " airborneSamples=" + jumps + " maxReplayError=" + trackingError + " delayed=" + DELAY.count
@@ -319,8 +362,8 @@ final class CrewClient {
                     check(p.getMainHandItem().is(Items.LEVER), "test tool");
                     var ship = CabinClient.active();
                     p.setXRot(90);
-                    var target = ship.preview(p, false);
-                    check(target != null && target.cell().equals(new Cell(1, 0, 1)), "moving target " + target);
+                    var target = ship.useTarget(p, p.getYRot() - ship.heading(), p.getXRot());
+                    check(target != null && new Cell(1, 0, 1).equals(target.adjacent()), "moving target " + target);
                     KeyMapping.click(keys.keyUse.getKey());
                 }
             }

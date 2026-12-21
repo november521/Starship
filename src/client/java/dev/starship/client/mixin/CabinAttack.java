@@ -18,7 +18,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -54,24 +53,28 @@ abstract class CabinAttack {
         }
         // Vanilla terrain predictions expect an acknowledgement in the chunk packet stream.
         // Run the same action without registering an unacknowledgeable prediction there.
+        starship$completed = null;
         if (prediction.predict(0) instanceof ServerboundPlayerActionPacket packet)
-            starship$focus = CabinDigging.submit(packet);
+            starship$focus = CabinDigging.submit(packet, pos.equals(starship$completed));
     }
 
     @WrapOperation(method = {"startDestroyBlock", "stopDestroyBlock"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/multiplayer/ClientPacketListener;send(Lnet/minecraft/network/protocol/Packet;)V"))
     private void starship$release(ClientPacketListener connection, Packet<?> packet, Operation<Void> original) {
         if (packet instanceof ServerboundPlayerActionPacket action && CabinDigging.reserved(action.getPos()))
-            starship$focus = CabinDigging.submit(action);
+            starship$focus = CabinDigging.submit(action, false);
         else original.call(connection, packet);
     }
 
-    @Inject(method = "destroyBlock", at = @At("HEAD"), cancellable = true)
-    private void starship$waitForServer(BlockPos pos, CallbackInfoReturnable<Boolean> info) {
+    // Run the native adventure, tool, air and game-master guards first. Stop only at the first
+    // destructive callback: a speculative break must not remove a block entity from the mirror.
+    @Inject(method = "destroyBlock", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/block/Block;playerWillDestroy(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/entity/player/Player;)Lnet/minecraft/world/level/block/state/BlockState;"),
+            cancellable = true)
+    private void starship$predictVisuals(BlockPos pos, CallbackInfoReturnable<Boolean> info) {
         if (!CabinDigging.reserved(pos)) return;
-        // Destroying a client mirror now would remove inventories before a protection mod can veto it.
         starship$completed = pos;
-        info.setReturnValue(false);
+        info.setReturnValue(true);
     }
 
     @Inject(method = "continueDestroyBlock", at = @At("HEAD"), cancellable = true)
@@ -79,8 +82,4 @@ abstract class CabinAttack {
         // Minecraft normally sees air after an instant break and skips this extra call in the same tick.
         if (pos.equals(starship$completed)) info.setReturnValue(false);
     }
-
-    @ModifyArg(method = "continueDestroyBlock", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/resources/sounds/SimpleSoundInstance;<init>(Lnet/minecraft/sounds/SoundEvent;Lnet/minecraft/sounds/SoundSource;FFLnet/minecraft/util/RandomSource;Lnet/minecraft/core/BlockPos;)V"), index = 5)
-    private BlockPos starship$sound(BlockPos pos) { return CabinDigging.soundAt(pos); }
 }

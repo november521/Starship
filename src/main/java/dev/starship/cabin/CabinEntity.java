@@ -12,6 +12,7 @@ import dev.starship.space.cabin.Gangway;
 import dev.starship.space.cabin.MotionInbox;
 import dev.starship.space.cabin.Route;
 import dev.starship.space.cabin.Walker;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,7 +103,7 @@ public final class CabinEntity extends Entity {
         CrewDelta.Entry sent;
         boolean stepped;
         Pose departure;
-        Click deferred;
+        final ArrayDeque<Click> deferred = new ArrayDeque<>(MotionInbox.CAPACITY);
 
         Member(ServerPlayer player, Walker body) {
             this.player = player;
@@ -191,6 +192,18 @@ public final class CabinEntity extends Entity {
     }
 
     public CabinSurface surface() { return interior.surface; }
+
+    public boolean hidden(Cell cell) {
+        return surface() != null && surface().pending.hidden(cell);
+    }
+
+    public boolean predictRemoval(Cell cell, int request, Player player) {
+        return level().isClientSide && interior.predictRemoval(cell, request, session(player));
+    }
+
+    void rejectRemoval(int request) { interior.rejectRemoval(request); }
+
+    public void expireRemovals(Player player) { interior.expireRemovals(player == null ? 0 : session(player)); }
 
     public BlockEntity visual(Cell cell) { return interior.visual(cell); }
     public Pose pose() { return new Pose(getX(), getY(), getZ(), heading()); }
@@ -459,7 +472,8 @@ public final class CabinEntity extends Entity {
         var feet = feet(p);
         if (feet == null) return null;
         return layout.deck.ray(new Point(feet.x(), feet.y() + p.getEyeHeight(), feet.z()),
-                yaw, pitch, Math.min(5, p.blockInteractionRange()));
+                yaw, pitch, Math.min(5, p.blockInteractionRange()),
+                surface() == null || !surface().pending.any() ? null : surface().pending);
     }
 
     public double cameraDistance(Point eye, double yaw, double pitch, double distance) {
@@ -474,32 +488,10 @@ public final class CabinEntity extends Entity {
         return CabinBuckets.source(grid, player, yaw, pitch, solid);
     }
 
-    public record Preview(Cell cell, CellShape shape, boolean placement) {
-        public Box bounds() { return shape.bounds(cell); }
-    }
-
-    /** Display the same shape the server will use. A container takes priority over held blocks. */
-    public Preview preview(Player p, boolean secondary) {
-        return preview(p, secondary, look(p, p.getYRot() - heading(), p.getXRot()));
-    }
-
-    public Preview preview(Player p, boolean secondary, Deck.Hit hit) {
-        if (hit == null) return null;
-        if (!secondary && plan().atHelm(hit.block())) return new Preview(hit.block(), CellShape.FULL, false);
-        var material = CabinLayout.material(p.getMainHandItem());
-        if (p.getMainHandItem().isEmpty()) material = CabinLayout.material(p.getOffhandItem());
-        var clicked = layout.view.get(hit.block());
-        if (material != null && (secondary || clicked == null || !clicked.hasBlockEntity())) {
-            var placement = layout.placement(hit, material);
-            if (placement == null) return null;
-            var target = placement.cell();
-            var state = CabinInteraction.previewState(interior, p, hit, placement.state(), p.getYRot() - heading());
-            if (state == null) return null;
-            var shape = CabinLayout.shape(state, interior.grid(), target);
-            if (level().isClientSide ? view.occupied(target, shape) : occupied(target, shape)) return null;
-            return new Preview(target, shape, true);
-        }
-        return plan().size.contains(hit.block()) ? new Preview(hit.block(), layout.deck.shape(hit.block()), false) : null;
+    /** The outline always follows the selected face, independent of either hand. */
+    public CellShape selection(Cell cell) {
+        if (plan().atHelm(cell)) return CellShape.FULL;
+        return !hidden(cell) && layout.view.containsKey(cell) ? layout.deck.shape(cell) : CellShape.EMPTY;
     }
 
     private boolean valid(Member m) {
@@ -528,8 +520,13 @@ public final class CabinEntity extends Entity {
         if (m.departure != null || !valid(m) || input.session() != m.session || (input.keys() & ~Walker.KEYS) != 0) return;
         if (input.action() < CabinInput.MOVE || input.action() > CabinInput.ABORT) return;
         if (input.action() == CabinInput.ABORT) {
-            if (m.deferred != null && (m.deferred.input.action() == CabinInput.FINISH
-                    || !p.isCreative() && m.deferred.input.action() == CabinInput.BREAK)) m.deferred = null;
+            m.deferred.removeIf(click -> {
+                var queued = click.input();
+                if (queued.action() != CabinInput.FINISH
+                        && (p.isCreative() || queued.action() != CabinInput.BREAK)) return false;
+                queued.reject(p);
+                return true;
+            });
             m.dig.cancel(this);
             return;
         }
@@ -538,46 +535,71 @@ public final class CabinEntity extends Entity {
         flight.acknowledge(p.getUUID(), input.epoch());
         m.yaw = Mth.wrapDegrees(input.yaw());
         m.pitch = input.pitch();
-        if (input.action() == CabinInput.MOVE || travelling() || p.containerMenu != p.inventoryMenu) return;
-        if (input.action() != CabinInput.FINISH && tickCount - m.lastClick < (p.isCreative() ? 2 : 1)) return;
-        if (m.deferred != null) return;
-        // Input and click share the same ordered connection. Wait for an already received movement step,
-        // never for a future sequence supplied by the client.
-        if (input.sequence() != 0 && input.sequence() != m.inputs.acknowledged()) {
-            if (m.inputs.pending(input.sequence())) {
-                m.deferred = new Click(input, p.getMainHandItem().copy(), p.getOffhandItem().copy());
-                m.lastClick = tickCount;
+        if (input.action() == CabinInput.MOVE) return;
+        if (travelling() || p.containerMenu != p.inventoryMenu) {
+            input.reject(p);
+            return;
+        }
+
+        // Validate movement provenance on receipt. Never wait for an unknown future sequence.
+        boolean moving = input.sequence() != 0 && input.sequence() != m.inputs.acknowledged();
+        if (moving && !m.inputs.pending(input.sequence())) {
+            input.reject(p);
+            return;
+        }
+        boolean busy = !m.deferred.isEmpty() || coolingDown(m, input);
+        if (moving || busy) {
+            // Consecutive vanilla instant mines can arrive together. Keep their original order,
+            // without increasing the server rate or replaying uses such as a lever toggle.
+            if (m.deferred.size() >= MotionInbox.CAPACITY || busy && input.action() == CabinInput.USE) {
+                input.reject(p);
+                return;
             }
+            m.deferred.addLast(new Click(input, p.getMainHandItem().copy(), p.getOffhandItem().copy()));
             return;
         }
         m.lastClick = tickCount;
         interact(p, input);
     }
 
+    private boolean coolingDown(Member m, CabinInput input) {
+        return input.action() != CabinInput.FINISH && tickCount - m.lastClick < (m.player.isCreative() ? 2 : 1);
+    }
+
     private void queuedClick(Member m) {
-        var click = m.deferred;
-        if (click == null) return;
-        var input = click.input();
         var player = m.player;
-        if (m.inputs.pending(input.sequence())) return;
-        m.deferred = null;
-        if (m.inputs.acknowledged() == input.sequence() && input.epoch() == epoch() && !travelling()
-                && valid(m) && player.containerMenu == player.inventoryMenu
-                && ItemStack.matches(click.held(), player.getMainHandItem())
-                && ItemStack.matches(click.offhand(), player.getOffhandItem())) interact(player, input);
+        while (!m.deferred.isEmpty()) {
+            var click = m.deferred.getFirst();
+            var input = click.input();
+            if (m.inputs.pending(input.sequence()) || coolingDown(m, input)) return;
+            m.deferred.removeFirst();
+            if ((input.sequence() == 0 || m.inputs.acknowledged() == input.sequence())
+                    && input.epoch() == epoch() && !travelling() && valid(m)
+                    && player.containerMenu == player.inventoryMenu
+                    && ItemStack.matches(click.held(), player.getMainHandItem())
+                    && ItemStack.matches(click.offhand(), player.getOffhandItem())) {
+                m.lastClick = tickCount;
+                interact(player, input);
+                return;
+            }
+            input.reject(player);
+        }
     }
 
     private void interact(ServerPlayer p, CabinInput input) {
         var hit = input.action() == CabinInput.USE ? useTarget(p, input.yaw(), input.pitch())
                 : look(p, input.yaw(), input.pitch());
-        if (!input.matches(this, hit)) return;
+        if (!input.matches(this, hit)) {
+            input.reject(p);
+            return;
+        }
         var member = crew.get(p.getUUID());
         if (input.action() == CabinInput.BREAK) {
-            member.dig.start(this, interior, hit);
+            member.dig.start(this, interior, hit, input);
             return;
         }
         if (input.action() == CabinInput.FINISH) {
-            member.dig.finish(this, hit);
+            member.dig.finish(this, hit, input);
             // A complete vanilla dig can be acknowledged as soon as the input arrives.
             member.dig.tick(this, interior, member.yaw, member.pitch);
             return;
@@ -733,12 +755,12 @@ public final class CabinEntity extends Entity {
         for (var m : crew.values()) {
             if (committed) {
                 m.inputs.reset();
-                m.deferred = null;
+                m.deferred.clear();
             }
             m.stepped = m.inputs.advance(m.body, layout.deck);
             if (plan().opening != null && plan().opening.outside(m.body.feet())) {
                 m.departure = committed ? pose() : before;
-                m.deferred = null;
+                m.deferred.clear();
                 project(m, committed);
                 continue;
             }

@@ -5,6 +5,7 @@ import dev.starship.core.geometry.Cell;
 import java.util.function.Consumer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -165,11 +166,48 @@ final class CabinInterior {
         }
         // A block's shape may depend on its own and its neighbours' block entity data.
         for (var edit : changes) {
-            surface.change(edit.cell(), layout.view.get(edit.cell()), edit.state(), mirror);
+            var before = layout.view.get(edit.cell());
+            // Do not resurrect an in-flight removal on a machine sync or a lit-property change.
+            if (!surface.pending.hidden(edit.cell())) {
+                surface.change(edit.cell(), before, edit.state(), mirror);
+            } else if (before == null || !edit.state().is(before.getBlock())) {
+                surface.pending.changed(edit.cell());
+                // The hidden cell is already absent from the page. A normal air acknowledgement
+                // needs no second mesh rebuild, but water or another replacement must be drawn.
+                if (!edit.state().isAir()) surface.change(edit.cell(), null, edit.state(), mirror);
+            }
             layout.put(edit.cell(), edit.state(), mirror);
         }
         surface.settle();
         return true;
+    }
+
+    boolean predictRemoval(Cell cell, int request, int session) {
+        var state = layout.view.get(cell);
+        if (surface == null || state == null || !surface.pending.begin(cell, request, ship.epoch(), session, ship.tickCount))
+            return false;
+        surface.change(cell, state, Blocks.AIR.defaultBlockState(), mirror);
+        surface.settle();
+        return true;
+    }
+
+    private void restore(Cell cell) {
+        var state = layout.view.get(cell);
+        if (state != null) surface.change(cell, null, state, mirror);
+    }
+
+    void rejectRemoval(int request) {
+        if (surface == null) return;
+        var cell = surface.pending.reject(request);
+        if (cell == null) return;
+        restore(cell);
+        surface.settle();
+    }
+
+    void expireRemovals(int session) {
+        if (surface == null || !surface.pending.any()) return;
+        surface.pending.expire(ship.epoch(), session, ship.tickCount, this::restore);
+        surface.settle();
     }
 
     BlockEntity visual(Cell cell) {

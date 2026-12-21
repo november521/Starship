@@ -34,10 +34,9 @@ final class CourseSmoke {
         var at = ship.feet(p);
         p.setYRot(ship.heading() + (z < at.z() ? 180 : 0));
         p.setXRot((float) Math.toDegrees(Math.atan2(at.y() + p.getEyeHeight() - y, Math.abs(z - at.z()))));
-        var preview = ship.preview(p, false);
-        check(preview != null && preview.placement(), "no guide toward " + y + ", " + z + " from " + at);
-        System.out.println("G0 course preview " + preview);
-        if (tick == 237) check(preview.bounds().maxY() == 1 && preview.bounds().minZ() == 1, "double slab preview");
+        var hit = ship.useTarget(p, p.getYRot() - ship.heading(), p.getXRot());
+        check(hit != null && hit.adjacent() != null, "no support toward " + y + ", " + z + " from " + at);
+        if (tick == 237) check(hit.block().equals(STEP), "wrong slab target " + hit);
         KeyMapping.click(mc.options.keyUse.getKey());
     }
 

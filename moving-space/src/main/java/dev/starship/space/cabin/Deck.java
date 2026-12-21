@@ -179,6 +179,11 @@ public final class Deck {
 
     /** Grid traversal. Stop at the first solid face, including the closed hull. X uses centre coordinates. */
     public Hit ray(Point eye, double yaw, double pitch, double reach) {
+        return ray(eye, yaw, pitch, reach, null);
+    }
+
+    /** Only client selection can ignore a predicted break. Collision always uses the real cells. */
+    public Hit ray(Point eye, double yaw, double pitch, double reach, PendingBreaks pending) {
         if (!Double.isFinite(yaw) || !Double.isFinite(pitch) || !(reach > 0 && reach <= 6)) return null;
         double a = Math.toRadians(yaw), b = Math.toRadians(pitch);
         double dx = -Math.sin(a) * Math.cos(b), dy = -Math.sin(b), dz = Math.cos(a) * Math.cos(b);
@@ -199,7 +204,7 @@ public final class Deck {
             }
             double next = Math.min(tx, Math.min(ty, tz));
             if (next > t + EPS && space.contains(c)) {
-                Hit hit = nearest(c, eye, dx, dy, dz, Math.min(next, reach));
+                Hit hit = nearest(c, eye, dx, dy, dz, Math.min(next, reach), pending);
                 if (hit != null) return hit;
             }
             prev = space.contains(c) ? c : null;
@@ -212,8 +217,8 @@ public final class Deck {
     }
 
     /** Only shapes crossing a cell boundary can occlude a face from a neighbouring voxel. */
-    private Hit nearest(Cell c, Point eye, double dx, double dy, double dz, double limit) {
-        Hit best = intersect(c, eye, dx, dy, dz, limit);
+    private Hit nearest(Cell c, Point eye, double dx, double dy, double dz, double limit, PendingBreaks pending) {
+        Hit best = pending != null && pending.hidden(c) ? null : intersect(c, eye, dx, dy, dz, limit);
         if (!shapes.nearby(true, c.x(), c.y(), c.z(), c.x(), c.y(), c.z())) return best;
         double distance = best == null ? limit + EPS : along(best, eye, dx, dy, dz);
         for (int j = c.y() - 1; j <= c.y() + 1; j++)
@@ -221,6 +226,7 @@ public final class Deck {
                 for (int i = c.x() - 1; i <= c.x() + 1; i++) {
                     var owner = new Cell(i, j, k);
                     if (!space.contains(owner) || owner.equals(c) || !CellShape.extendsCell(shape(owner).outline())) continue;
+                    if (pending != null && pending.hidden(owner)) continue;
                     var hit = intersect(owner, eye, dx, dy, dz, limit);
                     if (hit == null) continue;
                     double at = along(hit, eye, dx, dy, dz);

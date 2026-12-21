@@ -115,6 +115,8 @@ public final class CabinColumn extends LevelChunk implements AutoCloseable {
         }
     }
 
+    public CabinEntity cabin() { return cabin; }
+
     public Point world(double x, double y, double z) { return grid.world(x, y, z); }
 
     public List<Player> watching(Predicate<Player> open) { return cabin.watching(open); }

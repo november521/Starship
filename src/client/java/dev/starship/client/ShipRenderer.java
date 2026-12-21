@@ -85,7 +85,6 @@ final class ShipRenderer extends EntityRenderer<ShipEntity> {
         var window = buffers.getBuffer(RenderType.entityTranslucentCull(getTextureLocation(ship)));
         if (view != null) {
             view.draw(hullMesh.glass(), stack.last(), window, light);
-            PlacementGuide.draw(ship, stack, window);
         } else for (var part : mesh.glass()) draw(part, stack, window, light, parked);
         stack.popPose();
         super.render(ship, yaw, partial, stack, buffers, light);

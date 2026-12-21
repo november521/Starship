@@ -11,11 +11,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.MobBucketItem;
 import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.block.StairBlock;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.BlockHitResult;
 
 /** Translate a server-verified local ray into one ordinary block use. No client-supplied world coordinates. */
@@ -28,23 +23,6 @@ final class CabinInteraction {
 
     static BlockHitResult inRoom(CabinGrid grid, Deck.Hit hit) {
         return new BlockHitResult(grid.absolute(hit.contact()), face(hit), grid.pos(hit.block()), false);
-    }
-
-    /** Use vanilla's corner rule once a grid exists. The first stair has no neighbours. */
-    static BlockState previewState(CabinInterior interior, Player player, Deck.Hit hit, BlockState material, float yaw) {
-        if (!(material.getBlock() instanceof StairBlock stairs)) return material;
-        var grid = interior.grid();
-        if (grid == null) {
-            var side = face(hit);
-            boolean top = side == Direction.DOWN || side != Direction.UP && hit.contact().y() - hit.adjacent().y() > .5;
-            return material.setValue(StairBlock.FACING, Direction.fromYRot(yaw))
-                    .setValue(StairBlock.HALF, top ? Half.TOP : Half.BOTTOM);
-        }
-        var hand = player.getMainHandItem().isEmpty() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        var context = new BlockPlaceContext(player, hand, player.getItemInHand(hand), inRoom(grid, hit)) {
-            @Override public Direction getHorizontalDirection() { return Direction.fromYRot(yaw); }
-        };
-        return stairs.getStateForPlacement(context);
     }
 
     static void use(CabinInterior interior, ServerPlayer player, Deck.Hit hit, float yaw, float pitch, boolean secondary) {

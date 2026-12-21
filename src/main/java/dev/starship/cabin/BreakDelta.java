@@ -1,6 +1,7 @@
 package dev.starship.cabin;
 
 import dev.starship.core.geometry.Cell;
+import dev.starship.core.geometry.Point;
 import io.netty.handler.codec.DecoderException;
 import java.util.UUID;
 import net.minecraft.network.FriendlyByteBuf;
@@ -8,7 +9,9 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -43,9 +46,23 @@ public record BreakDelta(int ship, UUID owner, int epoch, int breaker, Cell cell
             // Vanilla predicts this player's crack stage immediately. Server clears and successful
             // removals still win, including mod cancellation and another player mining the same block.
             if (msg.breaker == ctx.player().getId() && msg.stage >= 0) return;
-            if (ctx.player().level().getEntity(msg.ship) instanceof CabinEntity ship && ship.getUUID().equals(msg.owner)
-                    && ship.epoch() == msg.epoch && ship.plan().size.contains(msg.cell)) ship.damage.accept(msg);
+            var observer = ctx.player();
+            if (!(observer.level().getEntity(msg.ship) instanceof CabinEntity ship) || !ship.getUUID().equals(msg.owner)
+                    || ship.epoch() != msg.epoch || !ship.plan().size.contains(msg.cell)) return;
+            ship.damage.accept(msg);
+            if (msg.stage == BROKEN && !ship.hidden(msg.cell)) play(ship, observer, msg.cell, msg.state);
         });
+    }
+
+    /** Play before the following room delta removes the block entity. The vanilla event asks
+     * NeoForge for custom sound and destroy effects, then samples the actual shape and texture. */
+    public static void play(CabinEntity ship, Player observer, Cell cell, BlockState state) {
+        if (!ship.level().isClientSide || observer.level() != ship.level()) return;
+        var pos = ship.storage(cell);
+        if (pos == null) return;
+        var at = ship.pose().world(new Point(cell.x(), cell.y() + .5, cell.z() + .5));
+        if (observer.distanceToSqr(at.x(), at.y(), at.z()) <= 64 * 64)
+            ship.level().levelEvent(null, LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
     }
 
     static void send(CabinEntity ship, ServerPlayer player, Cell cell, BlockState state, int stage) {

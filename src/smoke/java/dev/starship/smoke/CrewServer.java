@@ -27,7 +27,8 @@ final class CrewServer {
     private static int ticks, age, stage, samples, jumps, crouches, sprints, release;
     private static final Cell BARRIER = new Cell(2, 0, -2);
     private static double maxOffset, displaced, worstStep;
-    private static int teamContacts, enabledContacts;
+    private static int teamContacts, enabledContacts, sharedChecks;
+    private static boolean watching;
     private static double lastX = 1;
     private static CabinEntity ship;
     private static HangarLink link;
@@ -124,10 +125,10 @@ final class CrewServer {
         var level = server.overworld();
         var pilot = server.getPlayerList().getPlayerByName("G0Pilot");
         var mate = server.getPlayerList().getPlayerByName("G0Mate");
-        if (stage == 9) {
+        if (stage == 10) {
             if (age < 40 || server.getPlayerCount() != 0) return;
             check(ArrivalTickets.reservedColumns(server) == 0, "ticket leak");
-            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, survival footing (allow-flight=false), simultaneous dig, one diamond, one durability, two 13712-cell copies, 980 edits per client on orbit, samples=" + samples + " maxOffset=" + maxOffset
+            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, survival footing (allow-flight=false), contested ore with one diamond and one durability, separate observer dig, two 13712-cell copies, 980 edits per client on orbit, samples=" + samples + " maxOffset=" + maxOffset
                     + " exactPilotPoses=" + pilotPath.size() + " exactMatePoses=" + matePath.size()
                     + " airborne=" + jumps + " crouched=" + crouches + " sprint=" + sprints + " releaseTick=" + release
                     + " nativePushVectors=4 ignoredTeamContacts=" + teamContacts + " contacts=" + enabledContacts
@@ -212,7 +213,18 @@ final class CrewServer {
                 for (var player : List.of(pilot, mate))
                     check(!player.mayFly() && ship.supported(player) && player.verticalCollisionBelow && player.onGround(),
                             "lost natural survival footing " + player.getGameProfile().getName());
-                if (!response(pilot).equals("ABORTED") || !response(mate).equals("ABORTED")) return;
+                check(age < 180, "mining barrier timeout " + sharedChecks);
+                var left = response(pilot);
+                var right = response(mate);
+                if (sharedChecks == 0 && left.equals("TWO_MINERS") && right.equals(left)) {
+                    Files.writeString(PHASE, "SHARE_ONE");
+                    sharedChecks++;
+                } else if (sharedChecks == 1 && left.equals("ONE_MINER") && right.equals(left)) {
+                    Files.writeString(PHASE, "SHARE_NONE");
+                    sharedChecks++;
+                }
+                if (!left.equals("ABORTED") || !right.equals("ABORTED")) return;
+                check(sharedChecks == 2, "both clients must observe two, then one, then no miners");
                 check(ship.blocks().get(TARGET).is(Blocks.OBSIDIAN), "lost obsidian");
                 check(level.setBlockAndUpdate(ship.storage(TARGET), Blocks.DIAMOND_ORE.defaultBlockState()), "ore");
                 signal("RACE");
@@ -229,11 +241,26 @@ final class CrewServer {
                         ship.getBoundingBoxForCulling()))
                     if (drop.getItem().is(Items.DIAMOND)) diamonds += drop.getItem().getCount();
                 check(diamonds == 1 && damage == 1, "contested mining " + diamonds + " / " + damage);
+                check(level.setBlockAndUpdate(ship.storage(TARGET), Blocks.STONE.defaultBlockState()), "watch stone");
+                signal("WATCH");
+            }
+            case 7 -> {
+                check(age < 140, "observer timeout");
+                var left = response(pilot);
+                var right = response(mate);
+                if (left.equals("WATCHING") && right.equals(left) && !watching) {
+                    Files.writeString(PHASE, "WATCH_GO");
+                    watching = true;
+                }
+                if (!left.equals("OBSERVED") || !right.equals(left)) return;
+                check(watching && !ship.blocks().containsKey(TARGET), "stone survived");
+                check(pilot.getMainHandItem().getDamageValue() + mate.getMainHandItem().getDamageValue() == 2,
+                        "observer dig durability");
                 check(level.setBlockAndUpdate(ship.storage(BARRIER), Blocks.STONE.defaultBlockState()), "wall");
                 check(ship.feet(pilot).x() == 0 && ship.feet(mate).x() == 1, "players drifted before push");
                 signal("PUSH");
             }
-            case 7 -> {
+            case 8 -> {
                 var a = ship.motion(pilot);
                 var b = ship.motion(mate);
                 if (a.playerBounds().intersects(b.playerBounds())) enabledContacts++;
@@ -258,7 +285,7 @@ final class CrewServer {
                 link = new HangarLink(pilot, mate);
                 signal("HANGAR");
             }
-            case 8 -> {
+            case 9 -> {
                 if (!link.step(age)) return;
                 check(response(pilot).equals("UPDATED") && response(mate).equals("UPDATED"), "edits not observed");
                 signal("FINISH");

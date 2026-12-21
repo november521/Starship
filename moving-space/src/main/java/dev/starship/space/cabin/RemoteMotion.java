@@ -7,7 +7,9 @@ import java.util.ArrayDeque;
  * velocity (the ship can move while its crew stand still) and no extrapolation through walls.
  */
 public final class RemoteMotion {
-    private static final int LIMIT = 4;
+    // Two three-pose deliveries can arrive in the same client tick. Reserve both without
+    // waiting for a full buffer. Larger stalls still rebase instead of accumulating more delay.
+    private static final int LIMIT = 6;
     private final ArrayDeque<Sample> pending = new ArrayDeque<>(LIMIT);
     private Sample shown;
     private boolean prime;

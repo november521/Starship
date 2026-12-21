@@ -60,7 +60,6 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
-        PlacementGuide.tick(mc);
         if (mc.player == null || !(mc.player.getVehicle() instanceof ShipEntity)) {
             previous = -1;
             return;

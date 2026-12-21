@@ -58,15 +58,15 @@ final class EdgeSmoke {
             case 34 -> {
                 var hit = c.look(p, 0, 90);
                 PacketDistributor.sendToServer(new CabinInput(c.getId(), c.epoch(), c.session(p), 0, 0, 0, 90, CabinInput.USE,
-                        CabinInput.code(hit.block()), Deck.index(new Cell(2, 0, 3)), 0, 0));
+                        CabinInput.code(hit.block()), Deck.index(new Cell(2, 0, 3)), 0, 0, 0));
             }
             case 43 -> {
                 check(c.blocks().isEmpty(), "spoofed cell accepted");
                 CabinSmoke.click(mc, c, 0, 0, 0, CabinInput.USE);
-                check(c.preview(p, false) != null && c.preview(p, false).placement(), "placement guide");
+                check(c.selection(new Cell(0, 0, 0)).outline().isEmpty(), "empty target outlined");
             }
             case 55 -> {
-                check(c.blocks().get(new Cell(0, 0, 0)).is(Blocks.IRON_BLOCK), "preview mismatch");
+                check(c.blocks().get(new Cell(0, 0, 0)).is(Blocks.IRON_BLOCK), "first placement");
                 straight(mc, c);
                 mc.options.keyUp.setDown(true);
             }
@@ -130,7 +130,7 @@ final class EdgeSmoke {
             case 338 -> {
                 check(c == null, "exit");
                 if (moving) {
-                    Files.writeString(Path.of("result.txt"), "PASS fixed and moving: preview, mismatch rejection, walk jump, "
+                    Files.writeString(Path.of("result.txt"), "PASS fixed and moving: placement, mismatch rejection, walk jump, "
                             + "break underfoot, slab, low ceiling, separate inventories, menu invalidation and exit");
                     mc.stop();
                 }

@@ -1,7 +1,5 @@
 package dev.starship.cabin;
 
-import dev.starship.core.geometry.Cell;
-import dev.starship.space.cabin.CellShape;
 import dev.starship.space.cabin.Deck;
 import dev.starship.space.cabin.MotionPrediction;
 import dev.starship.space.cabin.RemoteMotion;
@@ -66,16 +64,6 @@ final class CrewView {
             return true;
         }
         remote.advance();
-        return false;
-    }
-
-    boolean occupied(Cell cell, CellShape shape) {
-        for (var entry : roster.values()) {
-            var state = entry.player().equals(local) ? prediction.state() : entry.state();
-            if (shape.intersects(cell, state.playerBounds())) return true;
-            var remote = remotes.get(entry.player());
-            if (remote != null && shape.intersects(cell, remote.shown().state().playerBounds())) return true;
-        }
         return false;
     }
 

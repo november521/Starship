@@ -198,8 +198,7 @@ public final class ClientSmoke {
             player.setXRot((float) Math.toDegrees(Math.atan2(player.getEyeHeight(), Math.hypot(dx, dz))));
             mc.options.hideGui = false;
         } else if (travel == 57) {
-            check(ship.previewPlacement(player).filter(TARGETS[stops]::equals).isPresent(), "preview" + status);
-            shot(mc, "gungnir-guide-" + (level + 1));
+            shot(mc, "gungnir-before-placement-" + (level + 1));
             mc.options.hideGui = true;
             PacketDistributor.sendToServer(new Edit(true));
         } else if (travel == 73) {

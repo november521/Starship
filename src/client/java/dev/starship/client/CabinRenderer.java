@@ -46,6 +46,7 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
         var shell = shells.computeIfAbsent(cabin.plan(), CabinShell::new);
         shell.opaque(stack, buffers, inside);
         CabinMeshes.render(cabin, blocks, stack, (cell, state) -> {
+            if (cabin.hidden(cell)) return;
             stack.pushPose();
             stack.translate(cell.x() - .5, cell.y(), cell.z());
             var machine = state.hasBlockEntity() ? cabin.visual(cell) : null;
@@ -89,7 +90,7 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
             var cell = crack.cell();
             var pos = cabin.storage(cell);
             var state = cabin.blocks().get(cell);
-            if (state != crack.state() || state.getRenderShape() != RenderShape.MODEL || pos == null) continue;
+            if (cabin.hidden(cell) || state != crack.state() || state.getRenderShape() != RenderShape.MODEL || pos == null) continue;
             var machine = state.hasBlockEntity() ? cabin.visual(cell) : null;
             stack.pushPose();
             stack.translate(cell.x() - .5, cell.y(), cell.z());
@@ -103,13 +104,15 @@ final class CabinRenderer extends EntityRenderer<CabinEntity> {
         var mc = Minecraft.getInstance();
         var p = mc.player;
         if (p == null || mc.options.hideGui || mc.screen != null || !cabin.contains(p)) return;
-        var preview = CabinClient.preview(cabin, p, mc.options.keyShift.isDown());
-        if (preview == null) return;
+        var hit = CabinClient.hovered(cabin);
+        if (hit == null) return;
+        var outline = cabin.selection(hit.block()).outline();
+        if (outline.isEmpty()) return;
         var lines = buffers.getBuffer(RenderType.lines());
-        for (var part : preview.shape().outline()) {
-            var box = CellShape.translate(preview.cell(), part);
+        for (var part : outline) {
+            var box = CellShape.translate(hit.block(), part);
             var aabb = new AABB(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ());
-            LevelRenderer.renderLineBox(stack, lines, aabb.inflate(.003), preview.placement() ? .15f : .98f, .87f, 1f, .94f);
+            LevelRenderer.renderLineBox(stack, lines, aabb.inflate(.002), 0, 0, 0, .4f);
         }
     }
 }

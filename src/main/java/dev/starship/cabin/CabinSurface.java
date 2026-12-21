@@ -1,6 +1,7 @@
 package dev.starship.cabin;
 
 import dev.starship.core.geometry.Cell;
+import dev.starship.space.cabin.PendingBreaks;
 import dev.starship.space.cabin.SpaceSize;
 import dev.starship.space.cabin.LocalLight;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -51,6 +52,7 @@ public final class CabinSurface {
         }
     }
 
+    final PendingBreaks pending = new PendingBreaks();
     private final SpaceSize size;
     private LocalLight lighting;
     private final int width, depth;
