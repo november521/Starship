@@ -6,7 +6,7 @@
 
 ```powershell
 .\gradlew.bat build
-$jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.16.jar'
+$jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.17.jar'
 .\gradlew.bat -p verification/installed -Psample=trial1 $jar runServer runClient
 ```
 
@@ -18,3 +18,16 @@ $jar = '-Psubject=../../build/libs/starship-0.1.0-alpha.16.jar'
 ```powershell
 .\gradlew.bat -p verification/installed -Psample=trial1demo -PdemoCheck $jar runClient
 ```
+
+### 甲板体验地图
+
+先在项目根目录生成独立体验存档。打包脚本只读取测试生成的超平坦世界。允许打包的文件包括地形、实体、全局数据和星舰房间数据。不会收集本机 Minecraft 目录、账号文件或其他世界。内置的单人测试角色随 `level.dat` 保留，以便从甲板开始。
+
+```powershell
+.\gradlew.bat -Psmoke -Pg0=decklab runClient
+python verification/package_deck.py
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath build/smoke-decklab/Starship-Deck-Lab.zip).Hash.ToLowerInvariant()
+.\gradlew.bat -p verification/installed -Psample=trial1deck -PdeckCheck "-PdeckHash=$hash" $jar runClient
+```
+
+体验地图检查使用另一个测试玩家 `DeckVisitor` 和全新实例。验证特殊地面、设备数量、站位和驾驶权，实际绕飞后再停车。在飞行和停车时各检查一次服务端物资箱及燃料，确认换角色加载还能拿到原来数量的粗铜、铁镐、石头、火把和煤。它与 `-PdemoCheck` 的 1,156 格旧存档检查相互独立。体验地图是封闭机库，步行登舰和青色箭头另用开放机库检查。

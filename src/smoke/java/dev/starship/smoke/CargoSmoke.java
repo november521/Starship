@@ -129,7 +129,8 @@ final class CargoSmoke {
         time++;
         if (reload) {
             if (time == 85) {
-                check(active != null && active.getUUID().equals(cabin) && active.isPilot(p), "lost role");
+                if (active == null || !active.getUUID().equals(cabin) || !active.isPilot(p))
+                    throw new IllegalStateException("Cargo rejoin " + p.position() + " " + CatchupSmoke.diagnostic(mc, cabin));
                 shown = server.submit(() -> {
                     var level = server.overworld();
                     var ship = (CabinEntity) level.getEntity(cabin);
@@ -146,6 +147,7 @@ final class CargoSmoke {
             }
             return;
         }
+        if (time == 1) Files.deleteIfExists(SAVE);
         if (time == 18) {
             cabin = server.submit(() -> {
                 var player = server.getPlayerList().getPlayer(uid);

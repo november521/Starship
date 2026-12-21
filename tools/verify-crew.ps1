@@ -25,7 +25,7 @@ function Start-StarshipProbe([string]$Role, [string[]]$Tasks) {
 }
 
 function Wait-StarshipMarker($Probe, [string]$Marker) {
-    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    $deadline = [DateTime]::UtcNow.AddMinutes(6)
     do {
         if ((Test-Path -LiteralPath $Probe.Log) -and (Select-String -LiteralPath $Probe.Log -Pattern $Marker -Quiet)) { return }
         if ($Probe.Process.HasExited -or [DateTime]::UtcNow -gt $deadline) {
@@ -45,7 +45,7 @@ $mate = Start-StarshipProbe 'mate' @('-Psmoke', '-Pg0=mate', 'runClient')
 Wait-StarshipMarker $mate 'Setting user: G0Mate'
 $failed = @()
 foreach ($probe in @($server, $pilot, $mate)) {
-    if (-not $probe.Process.WaitForExit(405000)) { throw "Timeout in $($probe.Log)" }
+    if (-not $probe.Process.WaitForExit(505000)) { throw "Timeout in $($probe.Log)" }
     $probe.Process.WaitForExit()
     $dir = if ($probe.Role -eq 'server') { 'server-crew' } else { 'smoke-' + $probe.Role }
     $result = Join-Path $build "$dir/result.txt"
@@ -54,7 +54,11 @@ foreach ($probe in @($server, $pilot, $mate)) {
         $failed += $probe.Log
     } else {
         Copy-Item -LiteralPath $result -Destination (Join-Path $logs "$($probe.Role).txt")
+        if ($probe.Role -ne 'server') {
+            Copy-Item -LiteralPath (Join-Path $build "$dir/positions.csv") -Destination (Join-Path $logs "$($probe.Role)-positions.csv")
+        }
         Get-Content -LiteralPath $result
     }
 }
 if ($failed.Count -gt 0) { throw ('Failed probes ' + ($failed -join ', ')) }
+Copy-Item -LiteralPath (Join-Path $build 'server-crew/link.csv') -Destination (Join-Path $logs 'link.csv')

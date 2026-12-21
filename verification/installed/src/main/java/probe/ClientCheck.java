@@ -31,9 +31,91 @@ public final class ClientCheck {
     static int tick, elapsed, captured;
     static boolean created;
     static String expectedWorld;
+    static final boolean DECK = Boolean.getBoolean("probe.deck");
     static final String demo = System.getProperty("probe.demo");
     static double x0, y0, z0;
     static String shot;
+    static java.util.UUID deckId;
+
+    /** Query the installed server's real inventories without a compile-time dependency on the test subject. */
+    private static void supplies(net.minecraft.server.level.ServerLevel level, boolean stopped) {
+        var ship = level.getEntity(deckId);
+        check(ship != null, "Missing server ship");
+        try {
+            var type = ship.getClass();
+            check((boolean) type.getMethod("running").invoke(ship) != stopped, "Unexpected flight state");
+            var blocks = (java.util.Map<?, ?>) type.getMethod("blocks").invoke(ship);
+            var cell = blocks.keySet().iterator().next().getClass();
+            var address = cell.getConstructor(int.class, int.class, int.class);
+            var storage = type.getMethod("storage", cell);
+            var chest = (net.minecraft.world.Container) level.getBlockEntity((net.minecraft.core.BlockPos)
+                    storage.invoke(ship, address.newInstance(0, 1, -8)));
+            check(chest != null && chest.countItem(net.minecraft.world.item.Items.IRON_PICKAXE) == 1
+                    && chest.countItem(net.minecraft.world.item.Items.RAW_COPPER) == 24
+                    && chest.countItem(net.minecraft.world.item.Items.STONE) == 32
+                    && chest.countItem(net.minecraft.world.item.Items.TORCH) == 12, "Supplies did not survive import");
+            int coal = 0;
+            for (int x = -7; x <= -6; x++) {
+                var fuel = (net.minecraft.world.Container) level.getBlockEntity((net.minecraft.core.BlockPos)
+                        storage.invoke(ship, address.newInstance(x, 2, -15)));
+                check(fuel != null, "Missing fuel container");
+                coal += fuel.countItem(net.minecraft.world.item.Items.COAL);
+            }
+            check(coal == 4, "Wrong fuel count " + coal);
+        } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+    }
+
+    private static void deck(Minecraft mc) throws IOException {
+        var p = mc.player;
+        tick++;
+        if (tick == 80 || tick == 169) {
+            var ships = mc.level.getEntitiesOfClass(Entity.class, p.getBoundingBox().inflate(50),
+                    entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).equals(CABIN));
+            check(ships.size() == 1 && !p.isPassenger() && p.getGameProfile().getName().equals("DeckVisitor"),
+                    "Wrong player or room");
+            var ship = ships.getFirst();
+            try {
+                var type = ship.getClass();
+                check((boolean) type.getMethod("isPilot", net.minecraft.world.entity.player.Player.class).invoke(ship, p)
+                        && (boolean) type.getMethod("supported", net.minecraft.world.entity.player.Player.class).invoke(ship, p),
+                        "Not the standing pilot");
+                var states = ((java.util.Map<?, ?>) type.getMethod("blocks").invoke(ship)).values();
+                check(states.size() > 2100 && states.size() < 2600, "Deck size " + states.size());
+                var counts = new java.util.HashMap<String, Integer>();
+                for (Object value : states) {
+                    var state = (net.minecraft.world.level.block.state.BlockState) value;
+                    counts.merge(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath(), 1, Integer::sum);
+                }
+                java.util.Map.of("blue_ice", 72, "packed_ice", 32, "honey_block", 72, "soul_sand", 72,
+                        "slime_block", 25, "ladder", 5, "chest", 2, "furnace", 1, "birch_sign", 6, "hopper", 3)
+                        .forEach((block, count) -> check(count.equals(counts.get(block)), "Wrong count for " + block));
+                if (tick == 80) {
+                    deckId = ship.getUUID();
+                    mc.options.hideGui = true;
+                    x0 = ship.getX();
+                    z0 = ship.getZ();
+                    p.setYRot(ship.getYRot());
+                    p.setXRot(13);
+                    p.connection.sendCommand("starship g0 orbit");
+                } else {
+                    check(Math.hypot(ship.getX() - x0, ship.getZ() - z0) > 15, "Helm inactive");
+                    var server = mc.getSingleplayerServer();
+                    server.submit(() -> supplies(server.overworld(), false)).join();
+                    p.connection.sendCommand("starship g0 stop");
+                }
+            } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+        }
+        if (tick == 95) shot = "installed-deck";
+        if (tick == 122) p.setYRot(p.getYRot() + 180);
+        if (tick == 145) shot = "installed-workshop";
+        if (tick >= 190 && captured == 2) {
+            var server = mc.getSingleplayerServer();
+            server.submit(() -> supplies(server.overworld(), true)).join();
+            Files.writeString(Path.of("result.txt"), "PASS installed JAR with deck lab, new profile, 24 raw copper, "
+                    + "iron pickaxe, 32 stone, 12 torches, 4 coal, orbit and stop " + hash);
+            mc.stop();
+        }
+    }
 
     @SubscribeEvent public static void frame(RenderFrameEvent.Post e) throws IOException {
         if (shot == null) return;
@@ -91,6 +173,10 @@ public final class ClientCheck {
                         Path.of("saves", demo))), "Unexpected test world");
         if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         var p = mc.player;
+        if (demo != null && DECK) {
+            deck(mc);
+            return;
+        }
         if (demo != null) {
             if (++tick == 80) {
                 var ships = mc.level.getEntitiesOfClass(Entity.class, p.getBoundingBox().inflate(60),

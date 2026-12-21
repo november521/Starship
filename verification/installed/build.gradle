@@ -13,6 +13,10 @@ def label = providers.gradleProperty("sample").getOrElse("probe")
 if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sample name")
 def subject = providers.gradleProperty("subject")
 def demoCheck = providers.gradleProperty("demoCheck").isPresent()
+def deckCheck = providers.gradleProperty("deckCheck").isPresent()
+def deckHash = providers.gradleProperty("deckHash").getOrElse("")
+if (deckCheck && (demoCheck || !(deckHash ==~ /[a-f0-9]{64}/)))
+    throw new GradleException("Use -PdeckCheck with -PdeckHash=<sha256> only")
 def directory = { kind -> layout.buildDirectory.dir("sample-" + label + "-" + kind) }
 def digest = { file -> MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
 neoForge {
@@ -27,6 +31,7 @@ neoForge {
             client()
             gameDirectory = directory('client')
             programArguments.addAll('--width', '1280', '--height', '720')
+            if (deckCheck) programArguments.addAll('--username', 'DeckVisitor')
         }
     }
     mods { starshipcheck { sourceSet sourceSets.main } }
@@ -89,18 +94,27 @@ tutorialStep:none
 lang:zh_cn
 soundCategory_master:0.0
 '''
-                if (demoCheck) {
-                    def demo = file('../../releases/g0-10/Starship-Hangar.zip')
-                    if (!demo.isFile() || digest(demo) != 'd356e007ee24af5515eced6cda78858f42a3aa548d0c0e3566d1b8ce3a668c55')
-                        throw new GradleException('Missing or changed G0.10 hangar test save')
+                if (demoCheck || deckCheck) {
+                    def rootName = deckCheck ? 'Starship-Deck-Lab/' : 'Starship-Hangar/'
+                    def demo = file(deckCheck ? '../../build/smoke-decklab/Starship-Deck-Lab.zip'
+                            : '../../releases/g0-10/Starship-Hangar.zip')
+                    def expectedHash = deckCheck ? deckHash : 'd356e007ee24af5515eced6cda78858f42a3aa548d0c0e3566d1b8ce3a668c55'
+                    if (!demo.isFile() || digest(demo) != expectedHash)
+                        throw new GradleException('Missing or changed hangar test save')
+                    if (deckCheck) task.systemProperty('probe.deck', 'true')
                     def world = "HangarCheck-" + System.currentTimeMillis()
                     def out = new File(dest, "saves/" + world)
                     if (!out.mkdirs()) throw new GradleException('Not a fresh test world')
                     copy {
                         from zipTree(demo)
                         into out
-                        include 'Starship-Hangar/**'
-                        eachFile { details -> details.path = details.path.substring('Starship-Hangar/'.length()) }
+                        include rootName + '**'
+                        eachFile { details ->
+                            if (!(details.path ==~ /[A-Za-z0-9_.\/-]+/) || details.path.contains('..')
+                                    || !details.path.startsWith(rootName) || details.path.contains('//'))
+                                throw new GradleException('Unexpected test save entry')
+                            details.path = details.path.substring(rootName.length())
+                        }
                         includeEmptyDirs = false
                     }
                     if (!new File(out, 'level.dat').isFile()) throw new GradleException('Missing level.dat')

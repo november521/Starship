@@ -30,6 +30,7 @@ final class CrewServer {
     private static int teamContacts, enabledContacts;
     private static double lastX = 1;
     private static CabinEntity ship;
+    private static HangarLink link;
     private static final List<Point> pilotPath = new ArrayList<>(), matePath = new ArrayList<>();
 
     private static void append(List<Point> path, Point point) {
@@ -119,14 +120,14 @@ final class CrewServer {
 
     static void tick(MinecraftServer server) throws IOException {
         age++;
-        check(++ticks < 6400, "timeout");
+        check(++ticks < 8200, "timeout");
         var level = server.overworld();
         var pilot = server.getPlayerList().getPlayerByName("G0Pilot");
         var mate = server.getPlayerList().getPlayerByName("G0Mate");
-        if (stage == 8) {
+        if (stage == 9) {
             if (age < 40 || server.getPlayerCount() != 0) return;
             check(ArrivalTickets.reservedColumns(server) == 0, "ticket leak");
-            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, survival footing (allow-flight=false), simultaneous dig, one diamond, one durability, samples=" + samples + " maxOffset=" + maxOffset
+            String result = "PASS G0 dedicated loopback two clients, mid-jump lever placement, survival footing (allow-flight=false), simultaneous dig, one diamond, one durability, two 13712-cell copies, 980 edits per client on orbit, samples=" + samples + " maxOffset=" + maxOffset
                     + " exactPilotPoses=" + pilotPath.size() + " exactMatePoses=" + matePath.size()
                     + " airborne=" + jumps + " crouched=" + crouches + " sprint=" + sprints + " releaseTick=" + release
                     + " nativePushVectors=4 ignoredTeamContacts=" + teamContacts + " contacts=" + enabledContacts
@@ -254,6 +255,12 @@ final class CrewServer {
                 }
                 ship.discard();
                 release = ticks;
+                link = new HangarLink(pilot, mate);
+                signal("HANGAR");
+            }
+            case 8 -> {
+                if (!link.step(age)) return;
+                check(response(pilot).equals("UPDATED") && response(mate).equals("UPDATED"), "edits not observed");
                 signal("FINISH");
             }
         }

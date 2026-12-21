@@ -39,7 +39,7 @@ final class PaceSmoke {
         };
     }
 
-    private static void input(Minecraft mc, int keys) {
+    static void input(Minecraft mc, int keys) {
         var o = mc.options;
         o.keyUp.setDown((keys & FORWARD) != 0);
         o.keyDown.setDown((keys & BACK) != 0);

@@ -237,7 +237,8 @@ public final class ClientSmoke {
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(10);
         mc.options.hideGui = true;
-        testWorld = "FlightTest-" + System.currentTimeMillis();
+        testWorld = ("decklab".equals(System.getProperty("starship.g0"))
+                ? "Starship - Deck Lab " : "FlightTest-") + System.currentTimeMillis();
         var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                 new GameRules(), WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(testWorld, settings, new WorldOptions(7, false, false),
@@ -317,6 +318,22 @@ public final class ClientSmoke {
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
         if (cabinTest) {
+            if ("decklab".equals(scenario)) {
+                DeckLab.step(mc, ++tick);
+                return;
+            }
+            if ("lifecycle".equals(scenario)) {
+                LifecycleSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("return".equals(scenario)) {
+                ReturnSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("footing".equals(scenario)) {
+                FootingSmoke.step(mc, ++tick);
+                return;
+            }
             if ("catchup".equals(scenario)) {
                 CatchupSmoke.step(mc, ++tick);
                 return;

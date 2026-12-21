@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.world.item.Items;
 import dev.starship.core.geometry.Cell;
@@ -35,6 +36,7 @@ final class CrewClient {
     private static final String NAME = MATE ? "G0Mate" : "G0Pilot";
     private static final Path DIR = Path.of("../server-crew");
     private static final StringBuilder rows = new StringBuilder("tick,x,y,z,step,otherX,otherY,otherZ,bodyError,headError,otherLegSpeed\n");
+    private static boolean single, bulk;
     private static int elapsed, phase, tick, samples, legs, crouches, jumps, sharing, racing, pushing;
     private static final Cell TARGET = new Cell(0, 0, 1);
     private static Point previous, previousOther;
@@ -121,7 +123,7 @@ final class CrewClient {
 
     static void step(Minecraft mc) throws IOException {
         check(!(mc.screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen), "unexpected disconnect");
-        check(++elapsed < 6800, "timeout " + mc.screen);
+        check(++elapsed < 8500, "timeout " + mc.screen);
         if (!Files.exists(DIR.resolve("crew.txt"))) return;
         String command = Files.readString(DIR.resolve("crew.txt")).trim();
         if (phase == 0 && mc.screen instanceof TitleScreen && mc.getOverlay() == null && command.matches("PORT [0-9]+")) {
@@ -218,8 +220,23 @@ final class CrewClient {
                 }
             }
         }
-        if (phase == 7 && command.equals("FINISH")) {
-            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 wallPush=settled samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
+        if (phase == 7 && command.equals("HANGAR") && ship != null && ship.blocks().size() == HangarLink.SIZE) {
+            var first = ship.blocks().get(HangarLink.patch(0));
+            var last = ship.blocks().get(HangarLink.patch(47));
+            if (first.is(Blocks.GRAY_CONCRETE)) {
+                if (last.is(Blocks.SMOOTH_QUARTZ)) single = true;
+                if (last.is(Blocks.GRAY_CONCRETE)) bulk = true;
+            }
+            if (first.is(Blocks.LIGHT_BLUE_CONCRETE)) {
+                check(single && bulk && ship.isPilot(p) != MATE && ship.supported(p), "missing edit or crew state");
+                for (int j = 0; j < 48; j++)
+                    check(ship.blocks().get(HangarLink.patch(j)).is(Blocks.LIGHT_BLUE_CONCRETE),
+                            "incomplete patch " + j);
+                report("UPDATED");
+            }
+        }
+        if (phase == 8 && command.equals("FINISH")) {
+            var result = "PASS " + NAME + " cracks=2->1->0 contestedRemoval=1 wallPush=settled hangar=13712 single+bulk=observed samples=" + samples + " maxOffset=" + maxError + " maxHeadError=" + headError
                     + " maxOtherStep=" + maxOtherStep + " maxOtherRise=" + maxOtherRise
                     + " firstStep=" + firstStep + " maxStep=" + maxStep + " legSamples=" + legs + " crouchSamples=" + crouches
                     + " airborneSamples=" + jumps + " maxReplayError=" + trackingError + " delayed=" + DELAY.count
