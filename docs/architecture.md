@@ -76,15 +76,17 @@ flowchart TD
 | 数据 | 写入方和读者 | 约束 |
 | --- | --- | --- |
 | 乘员、脚底和朝向 | [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java) → [CrewDelta](../src/main/java/dev/starship/cabin/CrewDelta.java) → [CrewView](../src/main/java/dev/starship/cabin/CrewView.java) | 最多 8 人。登舱分配会话，成员变化发全表，其他刻只发变化。客户端输入包含按键、相对视角和序号，最终位置由服务端计算 |
-| 个人走跳 | [Walker](../moving-space/src/main/java/dev/starship/space/cabin/Walker.java) 在两端共用 | 服务器最多缓冲 4 步，每刻执行至多一步。缺包短暂停顿，持续静默恢复重力和刹停。客户端最多重放 32 步。跃迁切换批次，清空先前输入 |
+| 操作输入 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 和 [CabinMovement](../src/client/java/dev/starship/client/mixin/CabinMovement.java) | 保留原版按键、冲刺和创造飞行切换。客户端发送操作意图，服务端从玩家当前能力取得飞行权限与速度。站立空间不足时保持潜行，甲板运动只积分一次 |
+| 个人走跳 | [Walker](../moving-space/src/main/java/dev/starship/space/cabin/Walker.java) 在两端共用 | 服务器最多缓冲 4 步，每刻执行至多一步。缺包短暂停顿，持续静默时松开方向键，按当前飞行能力悬停或下落。客户端最多重放 32 步。跃迁切换批次，清空先前输入 |
 | 材质与攀爬 | [Footing](../moving-space/src/main/java/dev/starship/space/cabin/Footing.java) 和 [CabinFooting](../src/main/java/dev/starship/cabin/CabinFooting.java) | 游戏层只查询当前舰的脚下支撑、脚边方块和玩家属性。运动层计算惯性、速度、跳跃、回弹和攀爬。服务端、客户端与校正时重放的按键走同一条路径 |
 | 重登和延迟恢复 | [CrewReturn](../src/main/java/dev/starship/cabin/CrewReturn.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 只在登录时短暂等待已保存的舱体，主动走远、跨维度、失权或 100 刻超时后释放。客户端停顿后若登舰会话、航程及上次投影仍匹配，继续用船内坐标。玩家传送离舰时恢复原版控制 |
-| 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 4 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
+| 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 6 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
 | 视角、步态 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 将脚底的前后两点分别用船的前后位姿投影。视角只插值船的转角。步幅、脚步声、落地和身体偏转取自相对位移 |
 | 破坏与显示 | [CabinMining](../src/main/java/dev/starship/cabin/CabinMining.java) 和 [PendingBreaks](../moving-space/src/main/java/dev/starship/space/cabin/PendingBreaks.java) | 原版服务端判定破坏。客户端只暂时跳过已挖完的格子，更新表面和选择射线。拒绝按请求号恢复，离舰、换场景或超时也恢复。库存、方块实体与玩家碰撞保留到权威更新 |
-| 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 每个维度按舰号分配固定地址。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。空舱按需开列，最后一人离开 100 刻后快照并注销 |
+| 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 首次登船时按舰号保留地址，首次使用时才打开空舱的列。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。最后一人离开 100 刻后快照并注销 |
 | 碰撞、选择和显示 | [CabinLayout](../src/main/java/dev/starship/cabin/CabinLayout.java)、[CabinDelta](../src/main/java/dev/starship/cabin/CabinDelta.java) | 碰撞和选取轮廓分别缓存。结构修订号随块种或形状变更。初次追踪、唤醒与休眠传全景，平时按位图读取改动。只用原生更新标签，单格上限 8 KiB、单包合计 512 KiB，超过预算略去该显示标签 |
-| 交互与原生菜单 | [CabinInteraction](../src/main/java/dev/starship/cabin/CabinInteraction.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 服务端重做射线，核对会话、批次、结构修订号与目标。点击至多等待一个已入队的对应步子，执行前再查持物和视线。仅在本人的有效交互与菜单校验作用域里，把距离换算到设备地址。原生菜单继续判定权限和槽位 |
+| 准星和使用顺序 | [CabinPicking](../src/client/java/dev/starship/client/mixin/CabinPicking.java) 与 [CabinUse](../src/client/java/dev/starship/client/mixin/CabinUse.java) | 将方块命中点换算到玩家所在世界，原版与实体比较距离。只有胜出的方块返回舱内地址。原版决定主手、副手和空中使用。客户端放置中的临时写入只在本次调用内可见，最终显示由舱内同步决定 |
+| 交互与原生菜单 | [CabinInteraction](../src/main/java/dev/starship/cabin/CabinInteraction.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 服务端核对会话、航程批次和命中的方块，放置时也核对相邻格。移动中的点击只等待已入队的对应步子，再查持物和射线。原版物品按自身的液体模式选取目标。开箱后保留原生菜单的距离、权限和槽位校验，另查舰船与设备身份，无需持续瞄准 |
 
 ### 接入点与生命周期
 

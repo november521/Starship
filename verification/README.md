@@ -8,6 +8,9 @@
 
 ```powershell
 .\gradlew.bat build -Psmoke smokeClasses
+.\gradlew.bat -Psmoke -Pg0=controls runClient
+.\gradlew.bat -Psmoke -Pg0=edges runClient
+.\gradlew.bat -Psmoke -Pg0=motion runClient
 .\gradlew.bat -Psmoke -Pg0=pace runClient
 .\gradlew.bat -Psmoke -Pg0=footing runClient
 .\gradlew.bat -Psmoke -Pg0=catchup runClient
@@ -17,6 +20,8 @@
 .\gradlew.bat -Psmoke -Pg0=cargo-reload runClient
 ```
 
+- `controls` 在墙的前后各放一个盔甲架，核对遮挡、戴头盔、左键攻击和举盾松盾。再在转弯的机库里双击空格，检查两端飞行权限、舱顶、悬停、横移、降落与生存模式。最后让服务端否决一次放置，复核两端方块和物品数量。轨迹写入 `build/smoke-controls/controls.csv`。
+- `edges` 在静止和转弯的船里开箱，转身后箱子应保持打开，移除箱子后菜单应关闭。`motion` 记录第一人称和第三人称镜头、单键冲刺和双击前进。
 - `pace` 和 `footing` 使用游戏里绑定的按键。分别对照平地和特殊表面的运动轨迹。每组从脚底起点计算位移，避免把整舰的转向与位移算成玩家的误差。
 - `catchup` 暂停一份本机测试客户端，确认在服务器继续运行 68 刻后，乘员仍能走动并可用传送离舰。
 - `return` 使用登录恢复的同一入口，先放入测试玩家记录，再等待 56 个服务器刻才生成对应舰船。还会模拟缺失、错误维度、无效位置和主动传送。实际重新启动另用 `cargo-reload` 测试。

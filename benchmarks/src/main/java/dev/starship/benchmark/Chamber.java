@@ -76,7 +76,14 @@ final class Chamber {
 
     private void assembleStarship(ServerLevel level, ServerPlayer player) throws Exception {
         var cabin = Class.forName("dev.starship.cabin.CabinEntity");
-        var ship = (Entity) cabin.getMethod("current", ServerPlayer.class).invoke(null, player);
+        Method current;
+        try {
+            current = cabin.getMethod("current", net.minecraft.world.entity.player.Player.class);
+        } catch (NoSuchMethodException olderJar) {
+            // Before Alpha.19 only the server queried cabin membership.
+            current = cabin.getMethod("current", ServerPlayer.class);
+        }
+        var ship = (Entity) current.invoke(null, player);
         if (ship == null) throw new IllegalStateException("No hangar");
         var field = cabin.getDeclaredField("interior");
         field.setAccessible(true);
