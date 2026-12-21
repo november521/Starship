@@ -85,3 +85,45 @@ python benchmarks/meshes.py benchmarks/build/measure-ds1 benchmarks/build/measur
 1. 三个进程按完全相同的顺序改动 13,712 格厚壁房间。先改单块，再同时修改两处分区内的多块，替换被遮挡的一格，挖出窗口、装玻璃、安装光源、还原。最后实际放入箱子和漏斗，确认 16 个金锭守恒且中途仍在输送，再拆除还原。每个阶段保存一帧图像及 8 个不透明分区的哈希。
 2. `direct` 使用 OpenGL 4.5 直接上传改动，`bound` 强制先绑定再恢复，`page` 关闭局部上传作为对照。验证程序逐一比对分区与阶段，检查拆墙触发重建、隐藏面没有泄漏、原状可恢复、漏斗输送没有重建地板。顶点按原始字节比较，仅清除每个 36 字节顶点末尾没有定义的填充字节。玻璃和箱子由独立路径绘制，另看截图检查。
 3. `meshes.txt` 的数字为本次进程的累计计数。`rebuilds` 与 `visits` 统计分区重建次数和重建访问的静态格数。`uploads` 为整批上传的顶点字节数，含舰壳。`patches`、`cells`、`patchBytes` 分别为局部更新的分区批数、格数与上传字节数。所有计数均在独立性能测试时关闭。不要把网格字节数当成网络流量或帧率。
+
+## 按服务端执行步数测量
+
+原有模式把每 500 个客户端刻作为一个窗口，在服务器过载时，两个引擎完成的动作次数会不同。加 `-PfixedTicks` 后，预热与采样由服务端推进。**两套模式的数字必须分开报告。** 正式测量每次换新的样本名，交错启动不同引擎，不能同时启动其他游戏。
+
+```powershell
+.\gradlew.bat -p benchmarks -PfixedTicks -Pengine=starship -Psample=ship01 '-Psubject=../build/libs/starship-0.1.0-alpha.16.jar' runClient
+.\gradlew.bat -p benchmarks -PfixedTicks -Pengine=sable -Psample=sable01 '-Psubject=../build/subjects/sable.jar' runClient
+python benchmarks/summarize.py benchmarks/build/measure-ship01 benchmarks/build/measure-sable01
+```
+
+- 服务端每段预热 400 刻，之后连续记录三个各 500 刻的窗口。每段共执行 1,900 步，直线往返、转向和改墙由同一计数器驱动。改墙阶段含预热共切换 380 次。每段结束验证所有 13,712 个方块。
+- 渲染线程丢弃横跨窗口边界的帧间隔。截图只在预热中采集，采样期间不回读缓冲区。全部工况结束后才在客户端写结果。各时间序列仍独立。
+- `windows.csv` 记录每段具体样本数、首刻开始到末刻结束的墙钟时长、超过 50 毫秒的服务端事件区间数。该时长包含正常的刻间等待，不等于计算耗时之和。汇总时逐项同原始 CSV 交叉验证。文件缺失或即便少 1 个服务端刻也会报错。
+
+## 同一分区、同一时刻的材质更新
+
+```powershell
+$jar = '-Psubject=../build/libs/starship-0.1.0-alpha.16.jar'
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=cost1 -Pmaterial $jar runClient
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=cost2 -Pmaterial -PreverseOrder $jar runClient
+python benchmarks/material.py benchmarks/build/measure-cost1 benchmarks/build/measure-cost2
+```
+
+- 服务端先把前墙的一格在蓝色混凝土与平滑石英之间真实切换。客户端收到变化并绘制后，夹具在同一帧的末尾重放两次该分区的上传，分别强制标记一次单格替换和一次分区失效。重放只更改本地绘制缓存，计时包含真实分区更新函数和反射调用开销。两种方式都有新版的面索引。
+- 每轮先预热 64 对，再采集 200 对。先后顺序以 ABBA 为一组，第二个进程改为 BAAB，每种材质两种顺序出现次数相同。每次先等待之前的图形调用完成，测 CPU 提交时长与等待本次 OpenGL 完成的总时长。逐项检查全量和局部传输计数及显卡错误。
+- `material.csv` 负号行是预热。汇总器分别给出第 50、95、99 百分位（微秒）、每对整页耗时除以局部耗时的比值中位数和局部耗时更低的次数。此实验强制同步显卡，只用于定位局部处理成本，不能和正常帧间隔相加，也不能代表整场游玩速度。
+
+## 混合生产线
+
+```powershell
+$deps = '-PfactoryMods=../build/subjects/factory'
+.\gradlew.bat -p benchmarks -Pengine=starship -Psample=fabA $deps '-Psubject=../build/libs/starship-0.1.0-alpha.16.jar' runClient
+.\gradlew.bat -p benchmarks -Pengine=sable -Psample=fabB $deps '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pengine=terrain -Psample=fabV $deps runClient
+python benchmarks/factory.py benchmarks/build/measure-fabA benchmarks/build/measure-fabB benchmarks/build/measure-fabV
+```
+
+- 在本机准备原始 NeoForge 版 Create 6.0.10、Mekanism 10.7.19.85、AE2 19.2.20、GuideME 21.1.22。文件名和 SHA-256 在 `build.gradle` 的 `devices` 表中。夹具只复制这四个文件和指定被测 JAR，每次用一个新样本目录，不修改本机游戏实例。依赖不在仓库或测试包里分发。
+- 房间里安装 6 排设备。每排 11 个方块实体，包括电动马达与石磨、创造能源单元与充能器、满电创造能量立方与基础通用线缆和通电熔炼炉、三只漏斗与普通熔炉。每台加工设备安排 4 份原料，用各模组的设备和原生配方完成生产，不在夹具中调用机器更新或直接注入能量。
+- 模组设备由测试程序每 5 刻通过 NeoForge 物品接口尝试送入或取出 1 份，取走上一份产物才发下一份。原版链由漏斗自动供料、供煤和卸货，持续核对铜总量。第 40 至 239 刻往返 32 格，第 240 至 839 刻转一整圈，地面对照组同时间保持静止。全部产出后继续检查至少 100 刻。
+- `factory.txt` 各行依次是已取出数量、已投入数量、第 40 至 839 刻间观察到的产物数量、最后一次取出时刻。原版铜链只记前三项。核验 66 个在役设备与最终合计 96 个产物。观察时刻受轮询间隔和配方随机性影响，不用于性能排名，也不证明任意工厂都能运行。
