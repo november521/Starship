@@ -1,6 +1,6 @@
 // Opt-in client integration test. Never add these classes to the main source set.
 def scenario = providers.gradleProperty('g0').getOrElse('')
-def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechanics', 'cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechanics', 'cargo', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'formation', 'catchup', 'pace', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
 if (scenario in ['fluids-reload', 'cargo-reload', 'hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
 if (scenario == 'dock-rejoin') smokeDir = layout.buildDirectory.dir('smoke-dockbay')
 if (scenario == 'machines-reload') smokeDir = layout.buildDirectory.dir('smoke-machines')
@@ -12,6 +12,7 @@ neoForge.mods.starship.sourceSet(sourceSets.smoke)
 neoForge.runs.client {
     gameDirectory = smokeDir
     systemProperty 'starship.smoke', 'true'
+    if (scenario == 'formation') systemProperty 'starship.profileMeshes', 'true'
     systemProperty 'starship.showSmoke', providers.gradleProperty('showSmoke').isPresent().toString()
     systemProperty 'starship.retired', (providers.gradleProperty('replay').getOrElse('') == 'retired').toString()
     systemProperty 'starship.g0', providers.gradleProperty('g0').getOrElse('')

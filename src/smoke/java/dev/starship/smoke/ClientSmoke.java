@@ -241,7 +241,8 @@ public final class ClientSmoke {
         var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                 new GameRules(), WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(testWorld, settings, new WorldOptions(7, false, false),
-                registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)
+                registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(
+                        "formation".equals(System.getProperty("starship.g0")) ? WorldPresets.NORMAL : WorldPresets.FLAT)
                         .value().createWorldDimensions(), mc.screen);
     }
 
@@ -316,6 +317,14 @@ public final class ClientSmoke {
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
         if (cabinTest) {
+            if ("catchup".equals(scenario)) {
+                CatchupSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("formation".equals(scenario)) {
+                FormationSmoke.step(mc, ++tick);
+                return;
+            }
             if ("pool".equals(scenario)) {
                 PoolSmoke.step(mc, ++tick);
                 return;

@@ -75,7 +75,9 @@ final class MachineSmoke {
         var s = CabinClient.active();
         var server = mc.getSingleplayerServer();
         var p = mc.player;
-        if (tick >= 80 && tick <= 660 || tick >= 815) check(s != null && id.equals(s.getUUID()), "lost cabin");
+        if (tick == 1) Files.writeString(Path.of("g0-machines.txt"), "RUNNING");
+        if ((tick >= 80 && tick <= 660 || tick >= 815) && (s == null || !id.equals(s.getUUID())))
+            throw new IllegalStateException("Machines tick " + tick + " lost cabin " + CatchupSmoke.diagnostic(mc, id));
         if (tick >= 250 && tick <= 640 && tick % 5 == 0) {
             server.submit(() -> {
                 bench.step();

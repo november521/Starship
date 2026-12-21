@@ -8,6 +8,7 @@ import dev.starship.core.geometry.Cell;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -20,6 +21,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 /** A player obtains a filled creative cube and builds a cable-fed machine. No injected FE or inventory writes to devices. */
 final class PowerSmoke {
     private static final Cell CUBE = new Cell(0, 0, 2), CABLE = new Cell(0, 0, 1), OVEN = new Cell(0, 0, 0);
+    private static UUID aboard;
     private static int tick, before, output;
 
     private static void check(boolean value, String reason) {
@@ -99,7 +101,9 @@ final class PowerSmoke {
         var ship = CabinClient.active();
         var p = mc.player;
         var server = mc.getSingleplayerServer();
-        if (tick >= 70 && tick <= 520 || tick >= 690) check(ship != null, "not aboard");
+        if (tick == 70 && ship != null) aboard = ship.getUUID();
+        if ((tick >= 70 && tick <= 520 || tick >= 690) && (ship == null || !ship.getUUID().equals(aboard)))
+            throw new IllegalStateException("Power tick " + tick + " attachment " + CatchupSmoke.diagnostic(mc, aboard));
         switch (tick) {
             case 15 -> p.connection.sendCommand("tp @s 40 -55 70 95 0");
             case 40 -> p.connection.sendCommand("starship g0 spawn");
