@@ -28,17 +28,21 @@ python benchmarks/summarize.py benchmarks/build/measure-A1 benchmarks/build/meas
 
 ## 挖掘行为对照
 
-在相同机器上分别装 Starship、Sable、只含 NeoForge 和测试夹具的原版地面。最后一组不传 `subject`。这组测行为，不计入上面任何性能样本。
+在同一台机器上分别运行普通地面、Sable 2.0.6、星舰和延迟回包的星舰。每次使用新样本名。地面只加载 NeoForge 和测试夹具。两个星舰样本应使用同一个 JAR。这里比较输入与行为，帧率测试另见上文。
 
 ```powershell
-.\gradlew.bat -p benchmarks -Pdig -Pengine=starship -Psample=digA '-Psubject=../build/libs/starship-0.1.0-alpha.13.jar' runClient
-.\gradlew.bat -p benchmarks -Pdig -Pengine=sable -Psample=digB '-Psubject=../build/subjects/sable.jar' runClient
 .\gradlew.bat -p benchmarks -Pdig -Pengine=terrain -Psample=digV runClient
+.\gradlew.bat -p benchmarks -Pdig -Pengine=sable -Psample=digB '-Psubject=../build/subjects/sable.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -Pengine=starship -Psample=digA '-Psubject=../build/libs/starship-0.1.0-alpha.18.jar' runClient
+.\gradlew.bat -p benchmarks -Pdig -PdigLag -Pengine=starship -Psample=digL '-Psubject=../build/libs/starship-0.1.0-alpha.18.jar' runClient
+python verification/verify_mining.py benchmarks/build/measure-digV benchmarks/build/measure-digB benchmarks/build/measure-digA benchmarks/build/measure-digL
 ```
 
-每次按下攻击键前检查原版准星命中和交互距离。在同一局部坐标对准连续三块石头。第 25 刻按住，50 刻松手。换生存铁镐，第 91 刻开始挖、94 刻打断，120 刻再挖。154 刻重建为放有七颗绿宝石的木桶，185 刻开始创造破坏，220 刻合计玩家背包和附近掉落实体。夹具仅在独立游戏进程里驱动按键，不接管桌面鼠标。
+夹具只在隔离进程内驱动按键，按下前核实准星和触及距离。在同一局部坐标对准连续三块石头。第 25 刻按住，50 刻松手。换生存铁镐，第 91 刻开始挖，94 刻打断，120 刻再挖。154 刻放入装有七颗绿宝石的木桶，185 刻开始创造破坏，220 刻合计背包和掉落物。250 刻拆上半砖，305 刻切到生存后按住攻击连续拆除三块黏液块。
 
-每个目录的 `mining.txt` 记录客户端测试刻和服务端实际状态。掩码的最低三位依次代表从近到远三块石头，1 表示该格仍有方块。工具耐久为客户端观察值，离散采样无法确定首次同步刻。可在启动日志里找 `DigAction`、`DigEvent` 和 `DigSpeed`。比较服务端同一动作的结束与开始之差，三个进程的绝对世界刻可以不同。用 `breaking.png` 复核裂纹，`result.txt` 需报告 PASS。
+每个目录的 `mining.txt` 记录服务端方块与客户端观察到的耐久。`feedback.tsv` 按客户端测试刻记录两端实际方块、准星深度、原版裂纹阶段、手臂动画、附近新加入的地形粒子及声音请求。声音在静音运行时由 NeoForge 事件获取，坐标相对玩家眼睛，距离超过六格的声源和粒子不计。粒子高度以目标格底面为零。掩码的低三位分别代表从近到远的三格。客户端这一列是保留的真实方块镜像，预测期间已经看不见的方块仍可能在其中。可以用 `breaking.png` 复核裂纹。
+
+延迟组在第 24、119、304 刻开始暂扣舱室编辑、挖掘阶段和拒绝回包，分别在第 41、136、317 刻检查服务端已完成、镜像仍有原方块，再按顺序交还。第 311 刻开始收集发往服务器的舱内输入，第 313 刻把最后两次秒挖一起送出，检查服务器按顺序处理，三块黏液块全部消失。夹具保留正常的按键和服务器时钟。四组的 `result.txt` 都须成功，脚本再逐刻对照六段操作，包括上半砖采样范围、重复爆散和音源偏差。详见[挖掘验收](../docs/g0-15-1-acceptance.md)。
 
 ## 舱内物品与查询对照
 

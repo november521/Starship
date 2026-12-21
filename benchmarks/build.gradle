@@ -17,6 +17,9 @@ def base = layout.buildDirectory.dir("measure-" + label)
 def sourceJar = providers.gradleProperty("subject")
 def fast = providers.gradleProperty("quick").isPresent()
 def digging = providers.gradleProperty("dig").isPresent()
+def digLag = providers.gradleProperty("digLag").isPresent()
+if (digLag && (!digging || engine != "starship"))
+    throw new GradleException("Use -PdigLag with -Pdig and -Pengine=starship")
 def cargo = providers.gradleProperty("cargo").isPresent()
 def mechanics = providers.gradleProperty("mechanics").isPresent()
 def fixedTicks = providers.gradleProperty("fixedTicks").isPresent()
@@ -46,6 +49,7 @@ neoForge {
             systemProperty 'spacebenchmark.engine', engine
             systemProperty 'spacebenchmark.quick', fast.toString()
             systemProperty 'spacebenchmark.dig', digging.toString()
+            systemProperty 'spacebenchmark.digLag', digLag.toString()
             systemProperty 'spacebenchmark.cargo', cargo.toString()
             systemProperty 'spacebenchmark.mechanics', mechanics.toString()
             systemProperty 'spacebenchmark.mesh', mesh

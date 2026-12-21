@@ -16,10 +16,13 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 
 /** Destructive interaction fixture, only for disposable worlds created by this isolated benchmark. */
 final class MiningComparison {
+    private static final MiningDelay delay = Boolean.getBoolean("spacebenchmark.digLag") ? new MiningDelay() : null;
     private static Field grab;
     private static boolean down;
     private static final List<String> observations = new ArrayList<>();
@@ -65,7 +68,7 @@ final class MiningComparison {
                 }
             }).join();
         }
-        if (t == 25 || t == 91 || t == 120 || t == 185) {
+        if (t == 25 || t == 91 || t == 120 || t == 185 || t == 250 || t == 305) {
             require(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult target
                     && target.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     && target.getBlockPos().equals(pos) && player.canInteractWithBlock(pos, 0), "native block aim or range");
@@ -74,7 +77,7 @@ final class MiningComparison {
                     ? hit.getType() + " " + hit.getBlockPos().toShortString() : mc.hitResult.getType()));
             attack(mc, true);
         }
-        if (t == 50 || t == 94 || t == 145 || t == 205) attack(mc, false);
+        if (t == 50 || t == 94 || t == 145 || t == 205 || t == 260 || t == 330) attack(mc, false);
         if (t == 57) {
             require(previous == 0, "creative hold did not remove 3 stones; mask=" + previous);
             server.submit(() -> level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState())).join();
@@ -98,11 +101,23 @@ final class MiningComparison {
                 barrel.setChanged();
             }).join();
         }
+        if (t == 230) server.submit(() -> level.setBlockAndUpdate(pos,
+                Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP))).join();
+        if (t == 280) {
+            require(previous == 0, "upper slab");
+            server.submit(() -> {
+                for (int z = 0; z < 3; z++)
+                    level.setBlockAndUpdate(chamber.target(z), Blocks.SLIME_BLOCK.defaultBlockState());
+            }).join();
+            player.connection.sendCommand("gamemode survival");
+        }
         int now = server.submit(() -> {
             int mask = 0;
             for (int z = 0; z < 3; z++) if (!level.getBlockState(chamber.target(z)).isAir()) mask |= 1 << z;
             return mask;
         }).join();
+        MiningFeedback.observe(mc, chamber, t, now);
+        if (delay != null) delay.step(mc, chamber, t, now);
         if (previous != now || t == 105 || t == 148) {
             previous = now;
             String line = "tick=" + t + " mask=" + now + " durabilityUsed=" + player.getMainHandItem().getDamageValue();
@@ -116,8 +131,12 @@ final class MiningComparison {
             observations.add("emeralds=" + count);
             Files.write(Path.of("mining.txt"), observations);
             require(previous == 0 && count == 7, "loaded barrel " + previous + " items " + count);
+        }
+        if (t == 340) {
+            require(previous == 0, "instant survival hold " + previous);
             Files.writeString(Path.of("result.txt"), "PASS " + Chamber.ENGINE
-                    + " creative held, abort, pickaxe durability and seven emeralds in a full barrel");
+                    + " creative held, abort, pickaxe durability, seven emeralds in a full barrel, upper slab and instant survival"
+                    + (delay == null ? "" : " with delayed room and mining updates"));
             mc.stop();
         }
     }

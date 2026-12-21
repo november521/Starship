@@ -81,6 +81,7 @@ flowchart TD
 | 重登和延迟恢复 | [CrewReturn](../src/main/java/dev/starship/cabin/CrewReturn.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 只在登录时短暂等待已保存的舱体，主动走远、跨维度、失权或 100 刻超时后释放。客户端停顿后若登舰会话、航程及上次投影仍匹配，继续用船内坐标。玩家传送离舰时恢复原版控制 |
 | 队友动作 | [RemoteMotion](../moving-space/src/main/java/dev/starship/space/cabin/RemoteMotion.java) 只处理其他船员 | 从静止起步时预留至多 1 刻。最多保留 4 个已确认的相对姿态，逐刻播放。长时间停顿、会话变化、跃迁或结构阻挡会让镜头改从最新姿态开始。服务端的碰撞与交互仍使用当刻位置 |
 | 视角、步态 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java) 与 [CrewProjection](../src/client/java/dev/starship/client/CrewProjection.java) | 将脚底的前后两点分别用船的前后位姿投影。视角只插值船的转角。步幅、脚步声、落地和身体偏转取自相对位移 |
+| 破坏与显示 | [CabinMining](../src/main/java/dev/starship/cabin/CabinMining.java) 和 [PendingBreaks](../moving-space/src/main/java/dev/starship/space/cabin/PendingBreaks.java) | 原版服务端判定破坏。客户端只暂时跳过已挖完的格子，更新表面和选择射线。拒绝按请求号恢复，离舰、换场景或超时也恢复。库存、方块实体与玩家碰撞保留到权威更新 |
 | 方块状态、设备与计划刻 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java) → [Workshop](../src/main/java/dev/starship/cabin/Workshop.java) → [CabinColumn](../src/main/java/dev/starship/cabin/CabinColumn.java) | 每个维度按舰号分配固定地址。工作时由真实方块实体管理库存，休眠时由舰体 NBT 保管。空舱按需开列，最后一人离开 100 刻后快照并注销 |
 | 碰撞、选择和显示 | [CabinLayout](../src/main/java/dev/starship/cabin/CabinLayout.java)、[CabinDelta](../src/main/java/dev/starship/cabin/CabinDelta.java) | 碰撞和选取轮廓分别缓存。结构修订号随块种或形状变更。初次追踪、唤醒与休眠传全景，平时按位图读取改动。只用原生更新标签，单格上限 8 KiB、单包合计 512 KiB，超过预算略去该显示标签 |
 | 交互与原生菜单 | [CabinInteraction](../src/main/java/dev/starship/cabin/CabinInteraction.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 服务端重做射线，核对会话、批次、结构修订号与目标。点击至多等待一个已入队的对应步子，执行前再查持物和视线。仅在本人的有效交互与菜单校验作用域里，把距离换算到设备地址。原生菜单继续判定权限和槽位 |
@@ -128,7 +129,7 @@ flowchart TD
 - **推进器升级**　使用对应的 `FlightLimits`，飞行求解无需访问仓库、乘员和装饰。已有测试用另一套推进参数和容量创建了不同规格的舰。
 - **新增舰型**　创建独立 `ShipSpec`，注册新的实体 ID 和模型渲染器，扩展生成命令的舰型选择。复核附近舰锚点搜索余量、跟踪距离、转向后的扫掠范围和舱门位置。当前最大舰为[冈格尼尔级](../core/src/main/java/dev/starship/core/design/GungnirSpec.java)，锚点在舰体中段，邻舰搜索外扩 64 格。
 - **新增互动设备**　先确定设备状态归属、服务端操作校验、保存格式和同步频率。两艘原型舰的装修只接受惰性方块。[G0 通用移动空间](g0-engine.md) 默认允许注册方块，由 [cabin_excluded](../src/main/resources/data/starship/tags/block/cabin_excluded.json) 隔离已知存在外部副作用的个例。针对新设备，在新测试档核对双端渲染、相邻能力、菜单有效性、库存唯一性、休眠和冷启动。
-- **更大舱室**　移动只查询脚下附近的格子，放置预览和服务端选取目标沿视线逐格检查。每次编辑仍同步整张装修表。扩大范围前分别量取服务器每刻耗时、编辑数据量和客户端绘制耗时，再决定是否引入增量同步。
+- **更大舱室**　移动只查询脚下附近的格子，服务端选取装修目标时沿视线逐格检查。每次编辑仍同步整张装修表。扩大范围前分别量取服务器每刻耗时、编辑数据量和客户端绘制耗时，再决定是否引入增量同步。
 
 ## 合入前验证
 

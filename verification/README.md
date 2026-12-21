@@ -36,6 +36,10 @@ foreach ($test in @('footing','formation','catchup')) {
 python verification/verify_motion.py build/flight-evidence
 ```
 
+## 舱内挖掘
+
+在根目录执行 `gradlew -Psmoke -Pg0=mining runClient`，检查 `build/smoke-mining/result.txt` 与同目录的 `mining-aim.png`、`mining-orbit.png`、`mining-burst.png`、`mining-scatter.png`。要核对碎片和声音出现的具体时刻，见[四组按键复测](../benchmarks/README.md#挖掘行为对照)。`verify_mining.py` 只用 Python 标准库。
+
 ## 专服和两名玩家
 
 `tools/verify-crew.ps1` 启动仅本机可连的隔离测试服务器，输出目录为 `build/crew-check-日期-时间`。它使用两个白名单测试账号，本机离线登录，关闭游戏飞行许可，端口动态分配。脚本会依次启动两份游戏客户端。请勿对外开放这个测试实例。
@@ -45,7 +49,7 @@ python verification/verify_motion.py build/flight-evidence
 python verification/verify_link.py build/crew-check-日期-时间
 ```
 
-先跑双人动作、破坏和推挤，再跑 13,712 个可编辑方块的机库。按服务端游戏刻区分初次填充、静止、绕飞、每 5 刻改一格、每 5 刻改 48 格、绕飞剩余段。更换材质的两个阶段分别执行 20 次。两个客户端都要看到单块修改、整片修改和全部 48 格最终材质。
+先跑双人动作、破坏和推挤。两人同时挖黑曜石再依次松手，随后抢挖一块钻石矿，再让一人挖石头、另一人只旁观。检查每名玩家只有一轮 64 片的破碎效果和一次破坏声音请求。最后跑 13,712 个可编辑方块的机库。按服务端游戏刻区分初次填充、静止、绕飞、每 5 刻改一格、每 5 刻改 48 格、绕飞剩余段。更换材质的两个阶段分别执行 20 次。两个客户端都要看到单块修改、整片修改和全部 48 格最终材质。
 
 `pilot-positions.csv` 和 `mate-positions.csv` 分别记录自己和对方的甲板坐标、步长、朝向误差及对方的腿部动作。测试输入有延时，因此只在停稳后交叉核对双方最后位置。运动阶段验证双方都有观察到跳跃和迈步动作，停下后行走动作会收住。
 
