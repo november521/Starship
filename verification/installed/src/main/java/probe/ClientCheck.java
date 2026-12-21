@@ -28,7 +28,7 @@ import static probe.InstalledCheck.*;
 
 @EventBusSubscriber(modid = "starshipcheck", value = Dist.CLIENT)
 public final class ClientCheck {
-    static int tick, elapsed;
+    static int tick, elapsed, captured;
     static boolean created;
     static String expectedWorld;
     static final String demo = System.getProperty("probe.demo");
@@ -37,10 +37,19 @@ public final class ClientCheck {
 
     @SubscribeEvent public static void frame(RenderFrameEvent.Post e) throws IOException {
         if (shot == null) return;
-        try (var img = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
-            img.writeToFile(Path.of(shot + ".png"));
+        var target = Minecraft.getInstance().getMainRenderTarget();
+        if (target.width < 640 || target.height < 360) return; // Retry a minimized frame.
+        try (var img = Screenshot.takeScreenshot(target)) {
+            if (img.getWidth() != target.width || img.getHeight() != target.height) return;
+            int first = img.getPixelRGBA(0, 0) & 0xffffff;
+            for (int y = 0; y < img.getHeight(); y += 17) for (int x = 0; x < img.getWidth(); x += 17) {
+                if ((img.getPixelRGBA(x, y) & 0xffffff) == first) continue;
+                img.writeToFile(Path.of(shot + ".png"));
+                captured++;
+                shot = null;
+                return;
+            }
         }
-        shot = null;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST) public static void after(ClientTickEvent.Post e) throws IOException {
@@ -97,7 +106,7 @@ public final class ClientCheck {
                 } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
                 shot = "installed-hangar";
             }
-            if (tick == 90) {
+            if (tick >= 90 && captured == 1) {
                 Files.writeString(Path.of("result.txt"), "PASS installed JAR and extracted demo ZIP aboard hangar with 1156 blocks " + hash);
                 mc.stop();
             }
@@ -148,6 +157,7 @@ public final class ClientCheck {
             case 210 -> {
                 check(p.getAbilities().flying, "exit");
                 check(hash != null, "no binary");
+                check(captured == 3, "missing or blank client screenshots");
                 Files.writeString(Path.of("result.txt"), "PASS installed JAR client, free boarding, rig, orbit, F5, sprint jump, crouch, exit " + hash);
                 mc.stop();
             }
