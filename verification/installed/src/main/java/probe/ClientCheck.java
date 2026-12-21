@@ -1,0 +1,156 @@
+package probe;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.entity.Entity;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+
+import static probe.InstalledCheck.*;
+
+@EventBusSubscriber(modid = "starshipcheck", value = Dist.CLIENT)
+public final class ClientCheck {
+    static int tick, elapsed;
+    static boolean created;
+    static String expectedWorld;
+    static final String demo = System.getProperty("probe.demo");
+    static double x0, y0, z0;
+    static String shot;
+
+    @SubscribeEvent public static void frame(RenderFrameEvent.Post e) throws IOException {
+        if (shot == null) return;
+        try (var img = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
+            img.writeToFile(Path.of(shot + ".png"));
+        }
+        shot = null;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST) public static void after(ClientTickEvent.Post e) throws IOException {
+        var mc = Minecraft.getInstance();
+        if (elapsed == 0) org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
+        check(++elapsed < 2400, "timeout " + mc.screen);
+        var options = mc.options;
+        if (!created && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+            created = true;
+            options.pauseOnLostFocus = false;
+            if (demo != null) {
+                check(demo.matches("HangarCheck-[0-9]+"), "wrong demo");
+                mc.createWorldOpenFlows().openWorld(demo, () -> { throw new IllegalStateException("test save not opened"); });
+                return;
+            }
+            String id = "JarProbe-" + System.currentTimeMillis();
+            expectedWorld = id;
+            var settings = new LevelSettings(id, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                    new GameRules(), WorldDataConfiguration.DEFAULT);
+            mc.createWorldOpenFlows().createFreshLevel(id, settings, new WorldOptions(7, false, false),
+                    registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)
+                            .value().createWorldDimensions(), mc.screen);
+            return;
+        }
+        if (demo != null && created && mc.screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen prompt
+                && prompt.getTitle().getString().equals(net.minecraft.network.chat.Component.translatable("selectWorld.backupQuestion.experimental").getString())) {
+            String yes = net.minecraft.network.chat.Component.translatable("selectWorld.backupJoinConfirmButton").getString();
+            for (var widget : prompt.children()) {
+                if (widget instanceof net.minecraft.client.gui.components.Button b && b.active && b.getMessage().getString().equals(yes)) {
+                    b.onPress();
+                    return;
+                }
+            }
+        }
+        if (!created || mc.screen != null || mc.getOverlay() != null || mc.level == null || mc.player == null) return;
+        var server = mc.getSingleplayerServer();
+        check(server != null && (demo == null ? expectedWorld.equals(server.getWorldData().getLevelName())
+                : Files.isSameFile(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT),
+                        Path.of("saves", demo))), "Unexpected test world");
+        if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
+        var p = mc.player;
+        if (demo != null) {
+            if (++tick == 80) {
+                var ships = mc.level.getEntitiesOfClass(Entity.class, p.getBoundingBox().inflate(60),
+                        entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).equals(CABIN));
+                check(ships.size() == 1 && !p.isPassenger(), "missing ship");
+                var ship = ships.getFirst();
+                try {
+                    var type = ship.getClass();
+                    var map = (java.util.Map<?, ?>) type.getMethod("blocks").invoke(ship);
+                    check(map.size() == 1156, "missing blocks " + map.size());
+                    check((boolean) type.getMethod("contains", net.minecraft.world.entity.player.Player.class).invoke(ship, p), "not aboard");
+                    check(type.getMethod("plan").invoke(ship).toString().equals("HANGAR"), "not hangar");
+                } catch (ReflectiveOperationException ex) { throw new IllegalStateException(ex); }
+                shot = "installed-hangar";
+            }
+            if (tick == 90) {
+                Files.writeString(Path.of("result.txt"), "PASS installed JAR and extracted demo ZIP aboard hangar with 1156 blocks " + hash);
+                mc.stop();
+            }
+            return;
+        }
+        var commands = p.connection;
+        switch (++tick) {
+            case 15 -> commands.sendCommand("tp @s -100 -55 80 179 0");
+            case 30 -> commands.sendCommand("starship g0 spawn");
+            case 50 -> {
+                var ships = mc.level.getEntitiesOfClass(Entity.class, p.getBoundingBox().inflate(15),
+                        entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).equals(CABIN));
+                check(ships.size() == 1 && !p.isPassenger(), "not freely aboard");
+                var ship = ships.getFirst();
+                p.setYRot(ship.getYRot());
+                p.setXRot(0);
+                x0 = p.getX(); y0 = p.getY(); z0 = p.getZ();
+                commands.sendCommand("starship g0 rig");
+            }
+            case 63 -> commands.sendCommand("starship g0 load");
+            case 75 -> commands.sendCommand("starship g0 orbit");
+            case 80 -> commands.sendCommand("starship g0 help");
+            case 90 -> shot = "installed-help";
+            case 115 -> {
+                options.hideGui = true;
+                options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                options.keyUp.setDown(true);
+                options.keySprint.setDown(true);
+            }
+            case 119 -> options.keyJump.setDown(true);
+            case 122 -> {
+                check(p.getY() > y0 + .8 && p.isSprinting() && !p.isPassenger(), "no sprint jump " + p.getY());
+                options.keyJump.setDown(false);
+                options.keySprint.setDown(false);
+                options.keyUp.setDown(false);
+                shot = "installed-jump";
+            }
+            case 150 -> {
+                check(Math.abs(p.getY() - y0) < .001 && Math.hypot(x0 - p.getX(), z0 - p.getZ()) > 10, "landing or orbit");
+                options.keyShift.setDown(true);
+            }
+            case 165 -> {
+                check(p.getBbHeight() < 1.51 && p.getEyeHeight() < 1.4 && !p.getAbilities().flying, "crouch");
+                options.keyShift.setDown(false);
+                shot = "installed-crouch";
+            }
+            case 181 -> commands.sendCommand("starship g0 leave");
+            case 210 -> {
+                check(p.getAbilities().flying, "exit");
+                check(hash != null, "no binary");
+                Files.writeString(Path.of("result.txt"), "PASS installed JAR client, free boarding, rig, orbit, F5, sprint jump, crouch, exit " + hash);
+                mc.stop();
+            }
+        }
+    }
+}

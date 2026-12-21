@@ -1,0 +1,118 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories { mavenCentral() }
+
+def label = providers.gradleProperty("sample").getOrElse("probe")
+if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sample name")
+def subject = providers.gradleProperty("subject")
+def demoCheck = providers.gradleProperty("demoCheck").isPresent()
+def directory = { kind -> layout.buildDirectory.dir("sample-" + label + "-" + kind) }
+def digest = { file -> MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+neoForge {
+    version = '21.1.248'
+    runs {
+        server {
+            server()
+            gameDirectory = directory('server')
+            programArgument '--nogui'
+        }
+        client {
+            client()
+            gameDirectory = directory('client')
+            programArguments.addAll('--width', '1280', '--height', '720')
+        }
+    }
+    mods { starshipcheck { sourceSet sourceSets.main } }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 21 }
+
+['server', 'client'].each { String target ->
+    def dir = directory(target)
+    tasks.named(target == 'client' ? 'runClient' : 'runServer') {
+        doFirst { task ->
+            def dest = dir.get().asFile
+            def input = file(subject.get())
+            if (!input.isFile() || !(input.name ==~ /starship-[A-Za-z0-9_.-]+\.jar/))
+                throw new GradleException("Expected Starship binary at " + input)
+            dest.mkdirs()
+            if (dest.canonicalFile.parentFile != layout.buildDirectory.get().asFile.canonicalFile
+                    || ['server.properties','options.txt','mods','saves','Starship-Local-Probe','result.txt'].any {
+                        Files.exists(new File(dest, it).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    })
+                throw new GradleException("Use a fresh -Psample name for " + dest)
+            def mods = new File(dest, 'mods')
+            if (!mods.mkdir()) throw new GradleException("Cannot create an isolated mods directory")
+            def sha = digest(input)
+            Files.copy(input.toPath(), new File(mods, input.name).toPath())
+            task.systemProperty('probe.sha256', sha)
+            task.systemProperty('probe.name', input.name)
+            task.workingDir(dest)
+            if (target == 'server') {
+                def properties = new File(dest, 'server.properties')
+                properties.text = '''server-ip=127.0.0.1
+server-port=0
+online-mode=true
+level-name=Starship-Local-Probe
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","lakes":false,"features":false}
+level-seed=7
+view-distance=6
+simulation-distance=5
+gamemode=creative
+difficulty=peaceful
+generate-structures=false
+enable-query=false
+enable-rcon=false
+'''
+                def props = new Properties()
+                properties.withInputStream { stream -> props.load(stream) }
+                if (!Files.isSameFile(task.workingDir.toPath(), dest.toPath()) || props['server-ip'] != '127.0.0.1' ||
+                        props['server-port'] != '0' || props['online-mode'] != 'true' ||
+                        props['enable-query'] != 'false' || props['enable-rcon'] != 'false' ||
+                        props['level-name'] != 'Starship-Local-Probe')
+                    throw new GradleException("Invalid loopback test configuration")
+            } else {
+                new File(dest,'options.txt').text = '''onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:8
+simulationDistance:5
+maxFps:45
+enableVsync:false
+tutorialStep:none
+lang:zh_cn
+soundCategory_master:0.0
+'''
+                if (demoCheck) {
+                    def demo = file('../../releases/g0-10/Starship-Hangar.zip')
+                    if (!demo.isFile() || digest(demo) != 'd356e007ee24af5515eced6cda78858f42a3aa548d0c0e3566d1b8ce3a668c55')
+                        throw new GradleException('Missing or changed G0.10 hangar test save')
+                    def world = "HangarCheck-" + System.currentTimeMillis()
+                    def out = new File(dest, "saves/" + world)
+                    if (!out.mkdirs()) throw new GradleException('Not a fresh test world')
+                    copy {
+                        from zipTree(demo)
+                        into out
+                        include 'Starship-Hangar/**'
+                        eachFile { details -> details.path = details.path.substring('Starship-Hangar/'.length()) }
+                        includeEmptyDirs = false
+                    }
+                    if (!new File(out, 'level.dat').isFile()) throw new GradleException('Missing level.dat')
+                    task.systemProperty('probe.demo', world)
+                }
+            }
+            new File(dest, 'result.txt').text = 'RUNNING'
+        }
+        doLast {
+            def result = new File(dir.get().asFile,'result.txt').text.trim()
+            if (!result.startsWith('PASS ') || !result.endsWith(digest(file(subject.get()))))
+                throw new GradleException('Installed test failed, inspect ' + dir.get().asFile)
+        }
+    }
+}
