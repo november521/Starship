@@ -109,10 +109,14 @@ final class DeckTravelTest {
         for (int sign : List.of(-1, 1)) {
             walk(room, 1.5, 0, -16.3, 0, 5.7, sign * 2.19, 5.7, sign * 2.19, 10.71, 0, 10.71);
             walk(room, 1.5, 0, -16.3, 0, -31.2, 2, -31.2);
-            walk(room, -3.5, 0, -16.3, 0, 1.41, sign * 2.98, 1.41, sign * 2.98, 11.9, 0, 11.9);
+            // Turn before the BAY A railings and cross behind the platform.
+            walk(room, -3.5, 0, -16.3, 0, -.15, sign * 3.61, -.15, sign * 3.61, 12.77, 0, 12.77);
+            assertFalse(room.clear(new Point(sign * 3.075, -3.5, 1.41)));
             walk(room, -3.5, 0, -16.3, 0, -25.68, sign * 2.51, -25.68, sign * 2.51, -32.9, 0, -32.9);
             walk(room, -10.5, 0, -16.3, 0, -25.52, sign * 1.9, -25.52);
         }
+        walk(room, -3.5, 0, -16.3, 0, 1.56);
+        assertEquals(44, SHIP.decks().get(2).furniture().size());
         assertFalse(room.clear(new Point(0, 1.5, 8.17)));
         assertFalse(room.clear(new Point(0, -3.5, -29.259)));
         assertFalse(room.clear(new Point(0, -3.5, 6)));

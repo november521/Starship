@@ -4,6 +4,7 @@ import dev.starship.core.geometry.Cell;
 import dev.starship.space.cabin.PendingBreaks;
 import dev.starship.space.cabin.SpaceSize;
 import dev.starship.space.cabin.LocalLight;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.core.BlockPos;
 import java.util.BitSet;
@@ -54,6 +55,7 @@ public final class CabinSurface {
 
     final PendingBreaks pending = new PendingBreaks();
     private final SpaceSize size;
+    private final LocalLight emptyLight;
     private LocalLight lighting;
     private final int width, depth;
     private final Page[] pages;
@@ -62,6 +64,9 @@ public final class CabinSurface {
 
     CabinSurface(SpaceSize size) {
         this.size = size;
+        // Immutable after construction. Only edited ships need a private propagation queue and pages.
+        emptyLight = size.equals(GungnirDeck.SIZE) ? Presets.GUNGNIR
+                : size.equals(DaylightDeck.SIZE) ? Presets.DAYLIGHT : null;
         width = (size.width() + SIDE - 1) / SIDE;
         depth = (size.length() + SIDE - 1) / SIDE;
         pages = new Page[width * depth * ((size.height() + SIDE - 1) / SIDE)];
@@ -78,17 +83,48 @@ public final class CabinSurface {
         return state != null && !state.isAir() && (state.hasBlockEntity() || !state.getFluidState().isEmpty());
     }
 
-    public int ambient() { return size.equals(SpaceSize.CABIN) ? 13 : 8; }
+    public int ambient() { return size.equals(SpaceSize.CABIN) || size.equals(GungnirDeck.SIZE) || size.equals(DaylightDeck.SIZE) ? 13 : 8; }
 
     /** A dynamic renderer receives one light sample, even when a model has six faces. */
     public int lightAt(Cell c) {
-        if (lighting == null) return ambient();
-        int x = c.x(), y = c.y(), z = c.z();
+        return lightAt(c.x(), c.y(), c.z());
+    }
+
+    /** Local eye position. X is centred, Y and Z start at cell edges. Outside probes keep world light. */
+    public int probeLight(double x, double y, double z) {
+        int i = Mth.floor(x + .5), j = Mth.floor(y), k = Mth.floor(z);
+        return size.contains(i, j, k) ? lightAt(i, j, k) : -1;
+    }
+
+    private int lightAt(int x, int y, int z) {
+        if (lighting == null) return emptyLight == null ? ambient() : Math.max(ambient(), emptyLight.get(x, y, z));
         int light = Math.max(ambient(), lighting.get(x, y, z));
         if (!lighting.opaque(x, y, z)) return light;
         light = Math.max(light, Math.max(lighting.get(x + 1, y, z), lighting.get(x - 1, y, z)));
         light = Math.max(light, Math.max(lighting.get(x, y + 1, z), lighting.get(x, y - 1, z)));
         return Math.max(light, Math.max(lighting.get(x, y, z - 1), lighting.get(x, y, z + 1)));
+    }
+
+    private static final class Presets {
+        static final LocalLight GUNGNIR = settled(GungnirDeck.SIZE);
+        static final LocalLight DAYLIGHT = settled(DaylightDeck.SIZE);
+
+        private static LocalLight settled(SpaceSize size) {
+            var light = newField(size);
+            light.settle(ignored -> {});
+            return light;
+        }
+    }
+
+    private static LocalLight newField(SpaceSize size) {
+        var light = new LocalLight(size);
+        if (size.equals(GungnirDeck.SIZE))
+            GungnirDeck.ceilingLights(cell -> light.set(cell, false, 15));
+        if (size.equals(DaylightDeck.SIZE)) {
+            for (int z = -12; z < 11; z += 2) for (int x : new int[]{-2, 2})
+                light.set(new Cell(x, 2, z), false, 15);
+        }
+        return light;
     }
 
     public LocalLight lighting() { return lighting; }
@@ -108,12 +144,15 @@ public final class CabinSurface {
 
     /** A machine animation must never invalidate all the floor tiles in its section. */
     void change(Cell c, BlockState before, BlockState after, CabinGrid mirror) {
-        if (lighting == null) lighting = new LocalLight(size);
+        if (lighting == null) lighting = newField(size);
         int emission = after.isAir() ? 0 : mirror != null
                 ? after.getLightEmission(mirror.getLevel(), mirror.pos(c))
                 : after.hasBlockEntity() ? 0 : after.getLightEmission(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         boolean solid = !after.hasBlockEntity() && !after.getBlock().hasDynamicShape()
                 && after.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        // Only fixture cells reach 15 in the unedited field. Removing an opaque cover (or
+        // replacing it with transparent glass) must bring the built-in strip back immediately.
+        if (!solid && emptyLight != null && emptyLight.get(c.x(), c.y(), c.z()) == 15) emission = 15;
         boolean changedOcclusion = lighting.opaque(c.x(), c.y(), c.z()) != solid;
         lighting.set(c, solid, Math.clamp(emission, 0, 15));
         if (changedOcclusion) invalidate(c);

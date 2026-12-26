@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -27,6 +29,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class DockIndex {
     private record Range(int left, int right, int back, int front) {}
     private record Sample(UUID ship, int tick, Point at) {}
+    // Like the owning Level, the lists and rotation caches are confined to its game thread.
+    private final Thread owner = Thread.currentThread();
     private int openings;
     private final Map<CabinEntity, Range> ranges = new IdentityHashMap<>();
     private final Long2ObjectOpenHashMap<List<CabinEntity>> byChunk = new Long2ObjectOpenHashMap<>();
@@ -43,7 +47,7 @@ public final class DockIndex {
         if (next.equals(ranges.get(ship))) return;
         remove(ship);
         ranges.put(ship, next);
-        if (ship.plan().opening != null) openings++;
+        if (ship.plan().exterior()) openings++;
         for (int x = next.left; x <= next.right; x++) for (int z = next.back; z <= next.front; z++) {
             long key = ChunkPos.asLong(x, z);
             var list = byChunk.get(key);
@@ -55,7 +59,7 @@ public final class DockIndex {
     void remove(CabinEntity ship) {
         var old = ranges.remove(ship);
         if (old == null) return;
-        if (ship.plan().opening != null) openings--;
+        if (ship.plan().exterior()) openings--;
         for (int x = old.left; x <= old.right; x++) for (int z = old.back; z <= old.front; z++) {
             long key = ChunkPos.asLong(x, z);
             var list = byChunk.get(key);
@@ -65,20 +69,78 @@ public final class DockIndex {
         if (byChunk.isEmpty()) approaches.clear();
     }
 
+    /** Block-level weather, shared by isRainingAt and the separate ground precipitation tick. */
+    public static boolean exposed(Level level, BlockPos pos) {
+        return rainHeight(level, pos.getX() + .5, pos.getZ() + .5) <= pos.getY();
+    }
+
+    /** World rain queries only. Never change terrain height, skylight, pathfinding or generation. */
+    public static double rainHeight(Level level, double x, double z) {
+        return rainHeight(level, x, z, 0, 0, 1);
+    }
+
+    /** The three-block margin in update covers one interpolated tick and the rain strip's half width. */
+    public static double rainHeight(Level level, double x, double z, double halfX, double halfZ, float partial) {
+        var docks = CabinColumns.of(level).docks;
+        if (Thread.currentThread() != docks.owner || docks.openings == 0) return Double.NEGATIVE_INFINITY;
+        var ships = docks.byChunk.get(ChunkPos.asLong(Mth.floor(x) >> 4, Mth.floor(z) >> 4));
+        double highest = Double.NEGATIVE_INFINITY;
+        if (ships == null) return highest;
+        for (int i = 0; i < ships.size(); i++) {
+            var ship = ships.get(i);
+            if (ship.isRemoved() || !ship.plan().starship()) continue;
+            // Use the same position and shortest yaw arc as CabinRenderer, including the 180° seam.
+            double px = ship.getX(), py = ship.getY(), pz = ship.getZ();
+            float yaw = ship.heading();
+            if (partial != 1) {
+                px = Mth.lerp((double) partial, ship.xOld, px);
+                py = Mth.lerp((double) partial, ship.yOld, py);
+                pz = Mth.lerp((double) partial, ship.zOld, pz);
+                yaw = Mth.rotLerp(partial, ship.yRotO, yaw);
+            }
+            if (py + ship.plan().hull.maxY() <= highest) continue;
+            var roof = ship.plan().roof();
+            double local = ship.rainRotation.sample(roof, yaw, x - px, z - pz, halfX, halfZ);
+            highest = Math.max(highest, py + local);
+        }
+        return highest;
+    }
+
     public static void sample(ServerPlayer p) {
-        var docks = CabinColumns.of(p.level()).docks;
+        var columns = CabinColumns.of(p.level());
+        ShipDescent.tick(p, columns);
+        var docks = columns.docks;
         if (docks.byChunk.isEmpty()) return;
         var nearby = docks.byChunk.get(p.chunkPosition().toLong());
         var previous = docks.approaches.remove(p);
-        if (nearby == null || p.isPassenger() || p.isSpectator() || p.getAbilities().flying
-                || !ShipAccess.aboard(p)) return;
+        if (nearby == null || p.isPassenger() || p.isSpectator() || !ShipAccess.passenger(p)) return;
         Sample candidate = null;
         double closest = Double.POSITIVE_INFINITY;
         var feet = new Point(p.getX(), p.getY(), p.getZ());
         for (var ship : nearby) {
-            var ramp = ship.plan().opening;
-            if (ramp == null || ship.isRemoved() || ship.travelling()) continue;
+            if (ship.isRemoved() || ship.travelling() || !ship.admits(p) || ShipDescent.clearing(ship, p)) continue;
             Point at = ship.pose().local(feet);
+            if (ship.plan() == CabinPlan.GUNGNIR) {
+                if (ship.well.sample(ship, p, at)) return;
+                continue;
+            }
+            if (ship.plan() == CabinPlan.DAYLIGHT) {
+                var contact = DaylightDeck.contact(at, ship.hatchOpen());
+                if (contact != null) {
+                    var from = previous != null && previous.tick + 1 == p.tickCount
+                            && previous.ship.equals(ship.getUUID()) ? previous.at : null;
+                    if (ship.joinAt(p, contact, from)) return;
+                }
+                double distance = Math.abs(at.x() - DaylightDeck.SILL);
+                if (ship.hatchOpen() && distance < 1.6 && distance < closest && Math.abs(at.y()) < .8
+                        && Math.abs(at.z() - DaylightDeck.HATCH_Z) < 1.4) {
+                    closest = distance;
+                    candidate = new Sample(ship.getUUID(), p.tickCount, at);
+                }
+                continue;
+            }
+            var ramp = ship.plan().opening;
+            if (ramp == null || p.getAbilities().flying) continue;
             double distance = Math.abs(at.z() - ramp.edge());
             if (distance > 3.1 || at.y() < -.75 || at.y() > 2.5 || Math.abs(at.x()) > ramp.halfWidth() + 1) continue;
             if (previous != null && previous.tick + 1 == p.tickCount && previous.ship.equals(ship.getUUID())
@@ -102,6 +164,8 @@ public final class DockIndex {
             var size = ship.plan().size;
             if (Math.abs(at.x()) >= size.halfWidth() || Math.abs(at.z()) >= size.halfLength()
                     || at.y() < -1e-6 || at.y() >= size.height()) continue;
+            if (ship.plan() == CabinPlan.GUNGNIR && !GungnirDeck.inside(at)) continue;
+            if (ship.plan() == CabinPlan.DAYLIGHT && DaylightDeck.contact(at, ship.hatchOpen()) == null) continue;
             if (LooseCargo.supported(entity)) {
                 if (!LooseCargo.aboard(entity)) ship.drops.accept(entity, at, false);
                 return;
@@ -155,13 +219,30 @@ public final class DockIndex {
         List<VoxelShape> out = null;
         for (var ship : nearby) {
             if (player != null && ship.contains(player)) return vanilla;
-            if (ship.plan().opening == null || ship.isRemoved() || !ship.flight.bounds(ship.pose()).intersects(area)) continue;
+            if (player != null && ShipDescent.clearing(ship, player)) continue;
+            if (!ship.plan().exterior() || ship.isRemoved() || !ship.flight.bounds(ship.pose()).intersects(area)) continue;
             if (out == null) out = new ArrayList<>(vanilla);
             var query = new Contact(ship.pose(), area, out);
             var opening = ship.plan().opening;
+            if (ship.plan() == CabinPlan.GUNGNIR) {
+                // Only the authorized rider phases through the thin glass, never the rim or hull.
+                if (player != null && ship.wellRider() == player.getId()
+                        && GungnirDeck.radius(query.pose.local(new Point(p.getX(), p.getY(), p.getZ()))) < 1.4) {
+                    GungnirSkin.query(query.local, part -> {
+                        if (part.minY() < -.25 || part.maxY() > 0) query.add(part);
+                    });
+                } else GungnirSkin.query(query.local, query::add);
+                continue;
+            }
+            if (ship.plan() == CabinPlan.DAYLIGHT) {
+                DaylightSkin.query(query.local, ship.hatchOpen(), query::add);
+                if (ship.hatchOpen() && query.local.minZ() < DaylightDeck.HATCH_Z + 2
+                        && query.local.maxZ() > DaylightDeck.HATCH_Z - 2) query.contents(ship);
+                continue;
+            }
             for (var panel : opening.panels()) query.add(panel);
             if (ship.travelling() || player != null && player.getAbilities().flying
-                    || p instanceof ServerPlayer server && !ShipAccess.aboard(server)) {
+                    || p instanceof ServerPlayer server && !ship.admits(server)) {
                 query.add(opening.gate());
             } else if (query.local.minZ() <= opening.edge() + 3.5 && query.local.maxZ() >= opening.edge()) {
                 // A player can obstruct the entrance with ordinary blocks, including a fence or door.

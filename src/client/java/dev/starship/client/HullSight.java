@@ -39,9 +39,74 @@ record HullSight(float x, float y, float z) {
         }
         return switch (room) {
             case 2 -> doorway(b, MESS_DOORS, 1.5f);
-            case 3 -> doorway(b, ENGINE_DOORS, -3.5f);
+            case 3 -> engineering(b);
             default -> true;
         };
+    }
+
+    /**
+     * The four D3 frames have the same aperture. A straight line through the
+     * nearest and furthest separating cross sections also intersects every
+     * intermediate aperture. Keep a whole box if any slope might pass.
+     * Tangencies are admitted. The box remains visible on crossing a jamb.
+     */
+    private boolean engineering(HullMesh.Batch b) {
+        float z0 = b.minZ(), z1 = b.maxZ();
+        if (z >= z0 && z <= z1) return true;
+        float first = Float.POSITIVE_INFINITY, last = 0f;
+        for (float gate : ENGINE_DOORS) {
+            if (!separates(gate, z, z, z0, z1)) continue;
+            float d = Math.abs(gate - z);
+            // Use interior sections of the 0.46-block bulkhead. At the
+            // portal itself fall back to its centre so no near face is lost.
+            float pad = d > .36f && (z > gate ? z1 < gate - .36f : z0 > gate + .36f) ? .20f : 0f;
+            first = Math.min(first, d - pad);
+            last = Math.max(last, d + pad);
+        }
+        if (last == 0f) return true;
+        float near = z > z1 ? z - z1 : z0 - z;
+        float far = z > z1 ? z - z0 : z1 - z;
+        // model dimensions: jamb inner edge 1.185, lower bevel 0.099,
+        // lintel 2.56 above floor. Leave clearance for vertex quantization.
+        float half = Math.min(y, b.minY()) < -3.38f ? 1.31f : 1.211f;
+        if (!corridor(x, -half, half, b.minX(), b.maxX(), near, far, first, last)
+                || !corridor(y, -3.54f, -.917f, b.minY(), b.maxY(), near, far, first, last)) return false;
+        return !FIXED_TENDER || z <= 7.08f || z1 >= -1.8f
+                || !shadow(b, near, far, first, last, half);
+    }
+
+    // GNR3 in this model has a permanently parked, opaque tender. Set false
+    // before adopting a mesh that can lower or remove the craft in game.
+    private static final boolean FIXED_TENDER = true;
+
+    private boolean shadow(HullMesh.Batch b, float near, float far, float first, float last, float half) {
+        float x0 = Math.max((-half - x) / (x < -half ? first : last),
+                (b.minX() - x) / (x < b.minX() ? far : near));
+        float x1 = Math.min((half - x) / (x > half ? first : last),
+                (b.maxX() - x) / (x > b.maxX() ? far : near));
+        float y0 = Math.max((-3.54f - y) / (y < -3.54f ? first : last),
+                (b.minY() - y) / (y < b.minY() ? far : near));
+        float y1 = Math.min((-.917f - y) / (y > -.917f ? first : last),
+                (b.maxY() - y) / (y > b.maxY() ? far : near));
+        // Cross sections entirely inside the body/white hoop at station
+        // 53.35 and either nacelle at 55.35. Test every feasible direction.
+        float d = z - 6.65f;
+        if (x + d * x0 > -.71f && x + d * x1 < .71f
+                && y + d * y0 > -2.45f && y + d * y1 < -1.06f) return true;
+        d = z - 4.65f;
+        float shift = x - Math.copySign(1.841f, x);
+        return shift + d * x0 > -.275f && shift + d * x1 < .275f
+                && y + d * y0 > -2.28f && y + d * y1 < -1.36f;
+    }
+
+    private static boolean corridor(float eye, float min, float max, float a, float b,
+                                    float near, float far, float first, float last) {
+        float lo = min - eye, hi = max - eye;
+        float ld = lo > 0 ? first : last, hd = hi < 0 ? first : last;
+        // Cross-multiply three slope interval tests. All distances positive.
+        return lo * hd <= hi * ld
+                && (b - eye) * ld >= lo * (b < eye ? far : near)
+                && (a - eye) * hd <= hi * (a > eye ? far : near);
     }
 
     private boolean atBoundary(int deck) {

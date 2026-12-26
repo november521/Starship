@@ -2,7 +2,6 @@ package dev.starship.cabin;
 
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.Walker;
-import dev.starship.space.cabin.SpaceSize;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +44,7 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
             buf.writeByte(flags).writeByte(s.jumpDelay());
             if ((flags & 8) != 0) buf.writeDouble(s.vx()).writeDouble(s.vy()).writeDouble(s.vz());
             if (entry.seat != null)
-                buf.writeVarInt(entry.seat.id()).writeVarInt(SpaceSize.HANGAR.index(entry.seat.cell()));
+                buf.writeVarInt(entry.seat.id()).writeVarInt(CabinPlan.WIRE.index(entry.seat.cell()));
         }
     }
 
@@ -68,14 +67,14 @@ record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> mem
             CabinSeat.Link seat = null;
             if ((flags & 32) != 0) {
                 int vehicle = buf.readVarInt(), cell = buf.readVarInt();
-                if (cell < 0 || cell >= SpaceSize.HANGAR.volume()) throw new DecoderException("Invalid seat address");
-                seat = new CabinSeat.Link(vehicle, SpaceSize.HANGAR.cell(cell));
+                if (cell < 0 || cell >= CabinPlan.WIRE.volume()) throw new DecoderException("Invalid seat address");
+                seat = new CabinSeat.Link(vehicle, CabinPlan.WIRE.cell(cell));
             }
             if (session == 0 || ack < 0 || !Float.isFinite(yaw) || !(Math.abs(pitch) <= 90)
                     || delay > 10 || (flags & ~63) != 0
                     || !(Math.abs(x) <= 1 && Math.abs(y) <= 1 && Math.abs(z) <= 1
-                    && Math.abs(feet.x()) <= SpaceSize.HANGAR.halfWidth() && feet.y() >= -1e-6
-                    && feet.y() <= SpaceSize.HANGAR.height() - 1.49 && feet.z() >= SpaceSize.HANGAR.minZ() - dev.starship.space.cabin.Gangway.EXTRA && feet.z() <= SpaceSize.HANGAR.halfLength()))
+                    && Math.abs(feet.x()) <= CabinPlan.WIRE.halfWidth() && feet.y() >= -1e-6
+                    && feet.y() <= CabinPlan.WIRE.height() - 1.49 && feet.z() >= CabinPlan.WIRE.minZ() - dev.starship.space.cabin.Gangway.EXTRA && feet.z() <= CabinPlan.WIRE.halfLength()))
                 throw new DecoderException("Invalid crew pose");
             members.add(new Entry(player, session, ack, (flags & 16) != 0, yaw, pitch, new Walker.State(feet, x, y, z,
                     (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, delay), seat));

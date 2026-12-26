@@ -2,6 +2,7 @@ package dev.starship.smoke;
 
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinInput;
+import dev.starship.cabin.GungnirDeck;
 import dev.starship.client.CabinClient;
 import dev.starship.core.geometry.Point;
 import dev.starship.space.cabin.Deck;
@@ -34,7 +35,10 @@ final class CrewClient {
     private static final String SCENARIO = System.getProperty("starship.g0", "");
     private static final boolean MATE = SCENARIO.equals("mate");
     private static final String NAME = MATE ? "G0Mate" : "G0Pilot";
-    private static final Path DIR = Path.of("../server-crew");
+    private static final boolean G1 = Boolean.getBoolean("starship.g1Crew");
+    private static final String RUN = System.getProperty("starship.flightRun", "");
+    private static final Path DIR = Path.of(G1 && RUN.matches("[0-9]{1,19}") ? "../server-crew-g5-" + RUN
+            : G1 ? "../server-crew-g1" : "../server-crew");
     private static final StringBuilder rows = new StringBuilder("tick,x,y,z,step,otherX,otherY,otherZ,bodyError,headError,otherLegSpeed\n");
     private static boolean single, bulk;
     private static MiningProbe probe;
@@ -154,6 +158,10 @@ final class CrewClient {
             report("READY");
         }
         var ship = CabinClient.active();
+        if (G1) {
+            if (phase >= 2) bridge(mc, ship, command);
+            return;
+        }
         if (phase == 2 && command.equals("BOARD") && ship != null) {
             p.setYRot(ship.heading());
             p.setXRot(0);
@@ -432,6 +440,395 @@ final class CrewClient {
             case 312 -> keys.keyDown.setDown(true);
             case 331 -> keys.keyDown.setDown(false);
         }
+    }
+
+    private static int chairTick, flightTicks;
+    private static boolean onDeck, cargo, sawD3, sawD2, remoteDown, remoteBack;
+    private static float aimedYaw, aimedPitch, worstLook;
+
+    private static void movingLift(Minecraft mc, CabinEntity ship) {
+        var p = mc.player;
+        var o = mc.options;
+        if (flightTicks <= 59) {
+            float relative = Mth.wrapDegrees(p.getYRot() - ship.heading());
+            if (flightTicks == 1) {
+                aimedYaw = relative;
+                aimedPitch = p.getXRot();
+            }
+            worstLook = Math.max(worstLook, Math.max(Math.abs(Mth.wrapDegrees(relative - aimedYaw)),
+                    Math.abs(p.getXRot() - aimedPitch)));
+            check(worstLook < .5, "delayed lift look " + worstLook + " at " + flightTicks);
+            var feet = ship.feet(p);
+            int pad = GungnirDeck.lift(feet);
+            if (flightTicks >= 7 && flightTicks <= 18) check(o.keyShift.isDown(), "lost held Shift");
+            if (flightTicks >= 31 && flightTicks <= 43) check(o.keyJump.isDown(), "lost held Jump");
+            check((pad == 1 || pad == 2) && Math.hypot(feet.x() - 14, feet.z() + .65) < .001
+                    && !p.isCrouching(), "moving lift offset/pose " + feet);
+            if (pad == 2) {
+                check(!sawD2, "delayed repeated shift");
+                if (!sawD3) System.out.println("G1 moving lift D3 " + feet + " tick=" + flightTicks);
+                sawD3 = true;
+            } else if (sawD3 && !sawD2) {
+                System.out.println("G1 moving lift D2 " + feet + " tick=" + flightTicks);
+                sawD2 = true;
+            }
+            o.keyShift.setDown(flightTicks >= 6 && flightTicks < 18);
+            o.keyJump.setDown(flightTicks >= 30 && flightTicks < 43);
+            float yaw = p.getYRot(), pitch = p.getXRot();
+            p.turn(7, -2);
+            aimedYaw += p.getYRot() - yaw;
+            aimedPitch += p.getXRot() - pitch;
+        } else if (flightTicks <= 105) {
+            check(sawD2 && sawD3, "missed D2-D3-D2");
+            p.setYRot(ship.heading() - 90);
+            p.setXRot(0);
+            o.keyUp.setDown(flightTicks < 100 && ship.feet(p).x() < 19.55);
+        }
+    }
+
+    private static void observeLift(Minecraft mc, CabinEntity ship) {
+        var mate = mc.level.players().stream().filter(other -> other != mc.player).findFirst().orElseThrow();
+        var feet = ship.feet(mate);
+        check(feet != null, "missing crew during lift");
+        var at = ship.pose().world(feet);
+        check(mate.distanceToSqr(at.x(), at.y(), at.z()) < .0001, "remote pose during lift " + feet);
+        check(feet.y() == 12 || feet.y() == 7, "remote player between levels " + feet);
+        if (feet.y() == 7) {
+            check(!remoteBack, "remote replayed descent");
+            remoteDown = true;
+        } else if (remoteDown) remoteBack = true;
+    }
+
+    private static void bridge(Minecraft mc, CabinEntity ship, String command) throws IOException {
+        var p = mc.player;
+        var o = mc.options;
+        mc.setWindowActive(true);
+        if (command.startsWith("LIGHT_")) {
+            int ready = CrewLightPair.step(mc, command, MATE);
+            if (ready != 0) note("VIEW_" + ready);
+            return;
+        }
+        if (command.startsWith("OBS_") && Boolean.getBoolean("starship.g5Witness")) {
+            observe(mc, ship, command);
+            return;
+        }
+        if (command.startsWith("G5_") && Boolean.getBoolean("starship.g5Crew")) {
+            navigation(mc, ship, command);
+            return;
+        }
+        switch (command) {
+            case "G1_CHALLENGE", "G1_CHAIR" -> {
+                if (ship == null) return;
+                if (MATE && command.equals("G1_CHAIR")) {
+                    if (!onDeck && GungnirDeck.room(ship.feet(p)) == 1) {
+                        note("D2");
+                        onDeck = true;
+                    }
+                    return;
+                }
+                if (MATE != command.equals("G1_CHALLENGE")) return;
+                switch (++chairTick) {
+                    case 10 -> GungnirSmoke.aim(mc, ship, GungnirDeck.Chair.STARBOARD);
+                    case 18 -> {
+                        check(ship.helm(CabinClient.hovered(ship)), "bridge selection");
+                        KeyMapping.click(o.keyUse.getKey());
+                    }
+                    case 42 -> {
+                        check(ship.driving(p) != MATE, "wrong bridge access");
+                        note(MATE ? "REFUSED" : "SEATED");
+                    }
+                }
+            }
+            case "G1_DRIVE" -> {
+                check(ship != null && ship.driving(p) != MATE, "lost helm / crew");
+                check(mc.level.isRaining() && !p.isInWaterOrRain(), "wet crew or raining not active " + flightTicks);
+                flightTicks++;
+                if (!MATE) {
+                    if (flightTicks <= 90) observeLift(mc, ship);
+                    o.keyUp.setDown(true);
+                    o.keyRight.setDown(true);
+                    o.keyJump.setDown(true);
+                } else {
+                    var cell = new Cell(20, 12, 0);
+                    movingLift(mc, ship);
+                    if (flightTicks == 120) FreedomSmoke.use(mc, ship, cell, 12);
+                    if (flightTicks > 145 && !cargo && ship.blocks().containsKey(cell)) {
+                        check(p.getMainHandItem().getCount() == 1 && ship.blocks().get(cell).is(Blocks.EMERALD_BLOCK),
+                                "passenger cargo");
+                        cargo = true;
+                        note("BUILT");
+                    }
+                }
+                if (flightTicks == 160) {
+                    var other = mc.level.players().stream().filter(player -> player != p).findFirst().orElseThrow();
+                    var feet = ship.feet(other);
+                    var at = ship.pose().world(feet);
+                    check(ship.driving(other) == MATE && other.distanceToSqr(at.x(), at.y(), at.z()) < .0001, "remote drift");
+                }
+            }
+            case "G1_DISCONNECT", "G1_FINISH" -> {
+                if (MATE != command.equals("G1_FINISH")) return;
+                check(ship != null && ship.driving(p) != MATE && flightTicks > 150, "wrong controls at shutdown");
+                if (MATE) check(cargo && ship.blocks().size() == 1 && DELAY.count > 20, "missing delayed build");
+                else check(remoteDown && remoteBack, "missed remote level change");
+                String result = (Boolean.getBoolean("starship.g5Crew") ? "PASS G5 " : "PASS G1 ") + NAME + " remote position, dry crew in rain, flight ticks=" + flightTicks
+                        + (MATE ? ", keyless creator denied, moving lift D2-D3-D2, look error=" + worstLook
+                                + ", survival block placed, delayed packets=" + DELAY.count
+                        : Boolean.getBoolean("starship.g5Crew") ? ", cruise + jump with passenger, logout while charging"
+                                : ", saw D2-D3-D2 without intermediate floors, disconnected with forward + climb + right held");
+                Files.writeString(Path.of("result.txt"), result);
+                System.out.println(result);
+                mc.stop();
+            }
+        }
+    }
+
+    private static String leg = "";
+    private static int age, transit, gaps;
+    private static boolean jumped;
+    private static int highTicks;
+    private static boolean highBuilt, highReady, separated, finishedDrop;
+    private static int fullDrop;
+
+    private static void navigation(Minecraft mc, CabinEntity ship, String command) throws IOException {
+        var p = mc.player;
+        var o = mc.options;
+        if (!leg.equals(command)) {
+            leg = command;
+            age = 0;
+        }
+        o.keyUp.setDown(false);
+        o.keyJump.setDown(false);
+        o.keyRight.setDown(false);
+        if (command.equals("G5_DROP") || command.equals("G5_DROP_HOLD")) {
+            age++;
+            if (MATE) {
+                if (ship != null) {
+                    check(!separated && !ship.driving(p), "mate reattached");
+                    if (ship.navigationValue() == 2560) {
+                        if (++fullDrop == 76) NavigationSmoke.click(mc, "panel");
+                        if (fullDrop == 84) DescentSmoke.selectExit(mc);
+                    }
+                    return;
+                }
+                check(!p.hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING), "unexpected slow falling");
+                if (p.getDeltaMovement().y < -1.8) separated = true;
+                o.keyJump.setDown(p.isInWaterOrBubble());
+                if (!finishedDrop && separated && p.isInWaterOrBubble()) {
+                    check(p.getHealth() == 20, "passenger landed hurt");
+                    note("LANDED");
+                    finishedDrop = true;
+                }
+            } else {
+                check(ship != null && ship.driving(p), "pilot lost control");
+                if (age == 10) NavigationSmoke.click(mc, command.equals("G5_DROP") ? "fast_cruise" : "brake");
+                if (ship.epoch() == 2 && ship.navigation() == dev.starship.cabin.NavMode.MANUAL && !finishedDrop) {
+                    note("HOVER");
+                    finishedDrop = true;
+                }
+            }
+            return;
+        }
+        if (command.equals("G5_HIGH_DONE")) {
+            check(highReady && finishedDrop && (!MATE || DELAY.count > 20 && separated), "high closure");
+            Files.writeString(Path.of("result.txt"), "PASS G5.1 " + NAME + " observed=" + highTicks
+                    + " full ticks, delayed=" + DELAY.count + " gaps=" + gaps + " cargo=2, emergency landing epoch=1, passenger drop");
+            mc.stop();
+            return;
+        }
+        if (MATE && command.equals("G5_LAST_SEAT")) {
+            if (ship == null || GungnirDeck.room(ship.feet(p)) != 0) return;
+            if (++age == 16) GungnirSmoke.aim(mc, ship, GungnirDeck.Chair.STARBOARD);
+            if (age == 24) KeyMapping.click(o.keyUse.getKey());
+            return;
+        }
+        if (MATE && command.equals("G5_LAST_JUMP")) {
+            if (ship == null || !ship.driving(p)) return;
+            if (++age == 8) NavigationSmoke.click(mc, "cruise");
+            if (age == 17 || age == 31) System.out.println("G5 last flight " + age + " leg=" + ship.leg() + " " + ship.navigation());
+            if (age == 17) NavigationSmoke.button(mc, "confirm");
+            if (ship.epoch() == 2 && ship.navigation() == dev.starship.cabin.NavMode.EXIT) {
+                check(cargo && ship.blocks().size() == 1 && DELAY.count > 20 && gaps == 0 && jumped, "last pilot manifest");
+                String result = "PASS G5 delayed passenger airborne, standing deck stop, acquired key after pilot logout, "
+                        + "disconnected immediately after second transfer, gaps=" + gaps + " delayed=" + DELAY.count;
+                Files.writeString(Path.of("result.txt"), result);
+                System.out.println(result);
+                mc.stop();
+            }
+            return;
+        }
+        if (ship == null) {
+            check(++gaps < 40 && command.equals("G5_JUMP"), "lost tracked ship " + command);
+            return;
+        }
+        age++;
+        check(ship.driving(p) != MATE, "changed role");
+        switch (command) {
+            case "G5_HIGH" -> {
+                if (!MATE) {
+                    if (age == 10) NavigationSmoke.click(mc, "cruise");
+                    if (age == 21) {
+                        NavigationSmoke.input(mc, 0, "16384");
+                        NavigationSmoke.button(mc, "speed.256");
+                    }
+                    if (age == 28) NavigationSmoke.button(mc, "engage");
+                }
+                if (ship.navigationValue() != 2560) return;
+                highTicks++;
+                if (MATE && highTicks == 15) FreedomSmoke.use(mc, ship, new Cell(20, 13, 0), 13);
+                if (MATE && !highBuilt && ship.blocks().size() == 2 && p.getMainHandItem().isEmpty()) {
+                    highBuilt = true;
+                    note("HIGH_BUILT");
+                }
+                if (highTicks == 92) ClientSmoke.shot(mc, "high-crew");
+            }
+            case "G5_HIGH_STOP" -> {
+                if (age == 5 && MATE) NavigationSmoke.click(mc, "brake");
+                if (!highReady && ship.epoch() == 1 && ship.navigation() == dev.starship.cabin.NavMode.MANUAL) {
+                    check(highTicks >= 100 && (!MATE || highBuilt) && ship.blocks().size() == 2 && gaps == 0, "high pass");
+                    highReady = true;
+                    note("HIGH_READY");
+                }
+            }
+            case "G5_CRUISE" -> {
+                if (age == 8 && !MATE) NavigationSmoke.click(mc, "fast_cruise");
+                if (age == 41 && MATE) {
+                    var fake = dev.starship.cabin.NavIntent.of(ship, p, dev.starship.cabin.NavIntent.Action.JUMP,
+                            dev.starship.cabin.NavIntent.Target.AHEAD, 8192, 0, 0, false, null, "");
+                    net.neoforged.neoforge.network.PacketDistributor.sendToServer(fake);
+                }
+                if (age == 75) ClientSmoke.shot(mc, "nav-crew-cruise");
+            }
+            case "G5_DECK_STOP" -> {
+                if (age == 3 && MATE) NavigationSmoke.click(mc, "brake");
+            }
+            case "G5_JUMP", "G5_RETRY" -> {
+                if (!MATE && age == 6) NavigationSmoke.click(mc, "cruise");
+                if (!MATE && age == 14) NavigationSmoke.button(mc, "confirm");
+                if (!command.equals("G5_JUMP")) return;
+                if (MATE && !jumped && ship.navigation() == dev.starship.cabin.NavMode.CHARGE && ship.navigationValue() <= 5) {
+                    o.keyJump.setDown(true);
+                    jumped = true;
+                }
+                if (ship.navigation().stream() && ++transit == 4) ClientSmoke.shot(mc, "nav-crew-jump");
+                if (ship.epoch() == 1 && ship.navigation() == dev.starship.cabin.NavMode.MANUAL && transit > 0) {
+                    check(transit > 10 && ship.blocks().size() == 1 && ship.feet(p) != null, "arrival");
+                    if (transit != Integer.MAX_VALUE) {
+                        System.out.println("G5 " + NAME + " stream=" + transit + " gaps=" + gaps + " feet=" + ship.feet(p));
+                        note("ARRIVED");
+                        transit = Integer.MAX_VALUE;
+                    }
+                }
+            }
+        }
+    }
+
+
+    private static final StringBuilder view = new StringBuilder("frame,millis,stage,localTick,x,mode,epoch\n");
+    private static final FlightCapture camera = new FlightCapture("witness");
+    private static int frame, drawn, crossing;
+    private static java.util.UUID vessel;
+    private static boolean across, here, gone;
+    private static String observing;
+    private static CabinEntity visibleHull;
+
+    private static void observe(Minecraft mc, CabinEntity ship, String command) throws IOException {
+        var p = mc.player;
+        if (!leg.equals(command)) { leg = command; age = 0; }
+        age++;
+        if (command.equals("OBS_LOAD")) return;
+        if (command.equals("OBS_SEAT")) {
+            if (!MATE && ship != null) {
+                if (++chairTick == 12) DaylightSmoke.aim(mc, ship, 2);
+                if (chairTick == 19) KeyMapping.click(mc.options.keyUse.getKey());
+            }
+            return;
+        }
+        if (command.equals("OBS_END")) {
+            observing = null;
+            if (age == 4) {
+                check(MATE ? across && here && gone : ship != null && ship.epoch() == 3, "observation incomplete");
+                camera.close();
+                Files.writeString(Path.of("witness.csv"), view);
+                String result = "PASS G5 " + NAME + " ship=" + vessel + " bridge frames=" + frame
+                        + (MATE ? " near=" + crossing + " skipped transit, saw arrival and departure" : " real chair and targets");
+                Files.writeString(Path.of("result.txt"), result);
+                System.out.println(result);
+                mc.stop();
+            }
+            return;
+        }
+        observing = command;
+        if (MATE) {
+            check(ship == null && Math.abs(p.getX() - 512.5) < .01, "observer displaced");
+            mc.options.hideGui = true;
+            for (var e : mc.level.entitiesForRendering()) if (e instanceof CabinEntity s) {
+                check(ship == null && !s.contains(p), "unexpected second ship or passenger");
+                ship = s;
+            }
+            if (command.equals("OBS_SKIP")) check(ship == null, "jump visible at intermediate point");
+            if (command.equals("OBS_PASS")) {
+                if (ship != null) {
+                    double dx = ship.getX() - p.getX();
+                    if (Math.abs(dx) < 48) crossing++;
+                    if (Math.abs(dx) <= 2) ClientSmoke.shot(mc, "nav-overpass");
+                    if (dx > 51 && !across) {
+                        check(crossing >= 16 && ship.navigation().cruise(), "no passage");
+                        across = true;
+                        note("PASSED");
+                    }
+                }
+            } else if (command.equals("OBS_ARRIVE") && ship != null && !here) {
+                check(Math.abs(ship.getX() - 512.5) < .01, "wrong arrival");
+                here = true;
+                note("HERE");
+            } else if (command.equals("OBS_DEPART") && ship == null && !gone) {
+                gone = true;
+                note("GONE");
+            }
+            double dx = command.equals("OBS_PASS") ? ship != null ? ship.getX() - p.getX() : across ? 92 : -92 : 0;
+            p.setYRot((float) Math.toDegrees(Math.atan2(-dx, 35)));
+            p.setXRot((float) -Math.toDegrees(Math.atan2(15, Math.hypot(dx, 35))));
+        } else {
+            check(ship != null && ship.driving(p), "observer flight lost pilot");
+            boolean cruise = command.equals("OBS_PASS");
+            if (age == 8) NavigationSmoke.click(mc, "cruise");
+            if (age == 15) {
+                if (cruise) NavigationSmoke.input(mc, 0, "1024");
+                else if (!command.equals("OBS_DEPART")) {
+                    NavigationSmoke.button(mc, "position");
+                    NavigationSmoke.input(mc, 0, command.equals("OBS_SKIP") ? "0.5" : "512.5");
+                    NavigationSmoke.input(mc, 1, "0.5");
+                }
+            }
+            if (age == 25) NavigationSmoke.button(mc, cruise ? "engage" : "confirm");
+            if (cruise && ship.getX() > 185 && ship.getX() < 803) {
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+                p.setYRot(ship.bow() + 49);
+                p.setXRot(17);
+                if (Math.abs(ship.getX() - 512.5) < 2) ClientSmoke.shot(mc, "nav-from-bridge");
+            } else {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                p.setYRot(ship.bow());
+                p.setXRot(12);
+            }
+        }
+        visibleHull = ship;
+        if (ship != null) {
+            if (vessel == null) vessel = ship.getUUID();
+            check(ship.getUUID().equals(vessel), "changed ship");
+        }
+    }
+
+    static void frame(Minecraft mc) throws IOException {
+        CrewLightPair.frame(mc);
+        if (observing == null || drawn == elapsed) return;
+        drawn = elapsed;
+        var ship = visibleHull;
+        view.append(frame++).append(',').append(System.currentTimeMillis()).append(',').append(observing).append(',')
+                .append(age).append(',').append(ship == null ? "" : ship.getX()).append(',')
+                .append(ship == null ? "" : ship.navigation()).append(',').append(ship == null ? -1 : ship.epoch()).append('\n');
+        camera.record(mc);
     }
 
     private CrewClient() {}

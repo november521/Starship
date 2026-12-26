@@ -38,7 +38,7 @@ abstract class CabinUse {
             result.setReturnValue(InteractionResult.FAIL);
             return;
         }
-        if (ship.helm(pos) && !player.isSecondaryUseActive()) {
+        if (ship.helm(CabinClient.hovered(ship)) && !player.isSecondaryUseActive()) {
             result.setReturnValue(InteractionResult.SUCCESS);
             return;
         }

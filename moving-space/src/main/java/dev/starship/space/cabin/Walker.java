@@ -219,6 +219,9 @@ public final class Walker {
         if (!item && deck.opening() != null && deck.opening().outside(feet())) return;
         if (item) keys = 0;
         supported = grounded(deck);
+        // MotionInbox keeps the original edge for floor selection. Neither prediction
+        // nor the server should apply an extra jump or duck on a supported lift pad.
+        if (!item && supported && (keys & (JUMP | SNEAK)) != 0 && deck.onLift(feet())) keys &= ~(JUMP | SNEAK);
         boolean wasCrouching = crouching;
         double flight = item || surfaces == null ? 0 : surfaces.flyingSpeed();
         if (!item) {

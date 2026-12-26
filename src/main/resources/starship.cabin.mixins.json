@@ -7,7 +7,7 @@
     "PistonBorder", "PistonPlan", "PistonMotion", "ItemRay", "ItemUse", "FluidBoundary", "FluidContacts",
     "MiningState", "CargoItems", "CargoExperience", "DeckContacts", "ResidentMotion",
     "DeckGoal", "DeckNodes", "DeckNavigation", "DeckClipContext", "DeckRays",
-    "ColumnHost", "CabinBorder", "ServerColumns", "RoomTicks", "MachineTicks",
+    "ColumnHost", "ArrivalUnload", "JumpTracking", "DeckSupport", "HullPrecipitation", "CabinBorder", "ServerColumns", "RoomTicks", "MachineTicks",
     "MenuTick", "MenuPackets", "MenuReach", "CabinOpeners", "CabinQueries"
   ],
   "injectors": {"defaultRequire": 1}

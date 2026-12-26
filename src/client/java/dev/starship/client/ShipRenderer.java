@@ -21,7 +21,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 final class ShipRenderer extends EntityRenderer<ShipEntity> {
     private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
-    private static final ResourceLocation ATLAS =
+    static final ResourceLocation ATLAS =
             ResourceLocation.fromNamespaceAndPath(Starship.ID, "textures/entity/gungnir.png");
     private final ShipMesh mesh;
     private final HullMesh hullMesh;
@@ -90,8 +90,8 @@ final class ShipRenderer extends EntityRenderer<ShipEntity> {
         super.render(ship, yaw, partial, stack, buffers, light);
     }
 
-    private static void draw(ShipMesh.Part part, PoseStack stack, VertexConsumer out, int light, boolean parked) {
-        if (!parked && (part.flags() & ShipMesh.STAIR) != 0) return;
+    static int draw(ShipMesh.Part part, PoseStack stack, VertexConsumer out, int light, boolean parked) {
+        if (!parked && (part.flags() & ShipMesh.STAIR) != 0) return 0;
         stack.pushPose();
         if (parked && (part.flags() & ShipMesh.HATCH) != 0) {
             var travel = DaylightSpec.HATCH_TRAVEL;
@@ -110,5 +110,6 @@ final class ShipRenderer extends EntityRenderer<ShipEntity> {
             else out.setNormal(pose, data[i + 3], data[i + 4], data[i + 5]);
         }
         stack.popPose();
+        return part.indices().length / 4;
     }
 }

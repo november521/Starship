@@ -36,7 +36,7 @@ public final class CrewReturn {
         var level = player.serverLevel();
         if (!tag.hasUUID("ship") || !finite(tag, "x") || !finite(tag, "y") || !finite(tag, "z")
                 || tag.contains("Dimension") && !level.dimension().location().toString().equals(tag.getString("Dimension"))
-                || !ShipAccess.aboard(player) || player.isPassenger()) {
+                || !eligible(player, tag) || player.isPassenger()) {
             data.remove(SESSION);
             return;
         }
@@ -44,12 +44,23 @@ public final class CrewReturn {
                 level.getGameTime() + TIMEOUT));
     }
 
+    private static boolean eligible(ServerPlayer player, CompoundTag tag) {
+        // The actual ship rechecks this after loading. Preserve G0's trusted-login policy.
+        boolean starship = tag.getBoolean("Gungnir") || tag.getBoolean("Daylight");
+        return starship ? ShipAccess.passenger(player) : ShipAccess.aboard(player);
+    }
+
     private static boolean finite(CompoundTag tag, String key) {
         return tag.contains(key, net.minecraft.nbt.Tag.TAG_ANY_NUMERIC) && Double.isFinite(tag.getDouble(key));
     }
 
     public static void leave(ServerPlayer player, Level level) {
-        CabinColumns.of(level).returning.remove(player);
+        var columns = CabinColumns.of(level);
+        columns.returning.remove(player);
+        // A connection can close after this tick's entity pass. Neutralize thrust
+        // immediately without removing the saved standing point needed on login.
+        var ship = columns.occupants.get(player.getUUID());
+        if (ship != null && ship.driving(player)) ship.flight.stop();
     }
 
     public static boolean tick(ServerPlayer player) {
@@ -64,7 +75,7 @@ public final class CrewReturn {
         var data = player.getPersistentData();
         var tag = data.getCompound(SESSION);
         var level = player.serverLevel();
-        if (tag.hasUUID("ship") && recovery.ship.equals(tag.getUUID("ship")) && ShipAccess.aboard(player)
+        if (tag.hasUUID("ship") && recovery.ship.equals(tag.getUUID("ship")) && eligible(player, tag)
                 && !player.isPassenger() && level.getGameTime() < recovery.until && recovery.close(player)) {
             var entity = level.getEntity(recovery.ship);
             if (entity == null) {
@@ -72,6 +83,10 @@ public final class CrewReturn {
                 // A walk, an external teleport or a dimension change must end the wait.
                 recovery.hold(player);
                 return true;
+            }
+            if (tag.getBoolean("Gungnir") && !tag.getBoolean("D4Origin")) {
+                tag.putDouble("y", tag.getDouble("y") + GungnirDeck.D3);
+                tag.putBoolean("D4Origin", true);
             }
             if (entity instanceof CabinEntity cabin && cabin.nearby(player, 2)
                     && cabin.board(player, CabinEntity.decode(tag))) {

@@ -62,7 +62,7 @@ final class CrewProjection {
             player.setYRot(ship.heading() + relative);
             player.setXRot(ship.viewPitch(player));
         }
-        if (feet == null) {
+        if (feet == null || Math.abs(next.y() - feet.y()) > 3) {
             player.setOldPosAndRot();
             feet = next;
             peak = next.y();
@@ -88,6 +88,10 @@ final class CrewProjection {
         }
         body = Mth.rotLerp(.35f, body, target);
         body = relative + Mth.clamp(Mth.wrapDegrees(body - relative), -55, 55);
+        if (ship.driving(player)) {
+            body = 90;
+            relative = body + Mth.clamp(Mth.wrapDegrees(relative - body), -75, 75);
+        }
         head = relative;
         pitch = player.getXRot();
         player.yBodyRot = ship.heading() + body;

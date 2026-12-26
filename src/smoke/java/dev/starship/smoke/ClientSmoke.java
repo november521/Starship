@@ -68,8 +68,15 @@ public final class ClientSmoke {
         if ("walkthrough".equals(System.getProperty("starship.g0"))) WalkthroughSmoke.render(Minecraft.getInstance());
         if ("course".equals(System.getProperty("starship.g0"))) CourseSmoke.render(Minecraft.getInstance());
         if ("motion".equals(System.getProperty("starship.g0"))) MotionSmoke.render(Minecraft.getInstance());
+        if ("g1-transit".equals(System.getProperty("starship.g0"))) GungnirTransitSmoke.render(Minecraft.getInstance());
+        if ("g5-terrain".equals(System.getProperty("starship.g0"))) NavigationTerrain.frame(Minecraft.getInstance());
+        if (System.getProperty("starship.g0", "").startsWith("g51")) HighFlightSmoke.frame(Minecraft.getInstance());
+        if (System.getProperty("starship.g0", "").startsWith("g1-light")) CrewLightSmoke.frame();
+        if (CrewClient.enabled()) CrewClient.frame(Minecraft.getInstance());
         if (pendingShot != null) {
-            capture(Minecraft.getInstance(), pendingShot);
+            if (pendingShot.startsWith("release-") && DescentSmoke.recording())
+                DescentSmoke.saveLater(Minecraft.getInstance(), pendingShot);
+            else capture(Minecraft.getInstance(), pendingShot);
             pendingShot = null;
         }
     }
@@ -234,21 +241,24 @@ public final class ClientSmoke {
 
     private static void createWorld(Minecraft mc) {
         mc.options.pauseOnLostFocus = false;
-        mc.options.renderDistance().set(10);
+        mc.options.renderDistance().set(System.getProperty("starship.g0", "").contains("-shade-") ? 12 : 10);
         mc.options.hideGui = true;
         testWorld = ("decklab".equals(System.getProperty("starship.g0"))
                 ? "Starship - Deck Lab " : "FlightTest-") + System.currentTimeMillis();
-        var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
-                new GameRules(), WorldDataConfiguration.DEFAULT);
+        var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL,
+                !System.getProperty("starship.g0", "").startsWith("g1-daylight"), new GameRules(), WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(testWorld, settings, new WorldOptions(7, false, false),
                 registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(
-                        "formation".equals(System.getProperty("starship.g0")) ? WorldPresets.NORMAL : WorldPresets.FLAT)
+                        ("formation".equals(System.getProperty("starship.g0"))
+                                || "g5-terrain".equals(System.getProperty("starship.g0"))
+                                || System.getProperty("starship.g0", "").startsWith("g51")) ? WorldPresets.NORMAL : WorldPresets.FLAT)
                         .value().createWorldDimensions(), mc.screen);
     }
 
     private static boolean hidden;
 
     @SubscribeEvent public static void before(ClientTickEvent.Pre event) {
+        if (System.getProperty("starship.g0", "").startsWith("g51")) HighFlightSmoke.pumpKeys(Minecraft.getInstance());
         if (MiningSmoke.held()) MiningSmoke.syntheticFocus(Minecraft.getInstance(), true);
     }
 
@@ -265,11 +275,28 @@ public final class ClientSmoke {
         if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
         String scenario = System.getProperty("starship.g0", "");
+        // A hidden Win32 window can start with a zero-sized framebuffer. Minecraft clamps it to 1x1.
+        // Restore only the isolated test surface before the first screen, keeping all bounds checks.
+        var window = mc.getWindow();
+        if (hidden && scenario.startsWith("g5") && (window.getWidth() == 1 || window.getHeight() == 1)) {
+            int width = scenario.equals("g5-ui-small") ? 960 : 1280;
+            window.setWindowed(width, 720);
+            if (window.getWidth() == 1 || window.getHeight() == 1) {
+                window.setWidth(width);
+                window.setHeight(720);
+                mc.resizeDisplay();
+            }
+            System.out.println("Restored hidden test framebuffer " + window.getWidth() + "x" + window.getHeight());
+        }
         boolean dock = scenario.startsWith("dock");
         boolean residentReload = scenario.equals("residents-reload");
         boolean seatReload = scenario.equals("seats-reload");
         boolean fluidReload = scenario.equals("fluids-reload");
         boolean cargoReload = scenario.equals("cargo-reload");
+        boolean daylightReload = scenario.equals("g1-daylight-reload");
+        boolean navigation = scenario.equals("g5") || scenario.startsWith("g5-") || scenario.startsWith("g51");
+        boolean navReload = (scenario.startsWith("g51") && scenario.endsWith("-reload")) || scenario.equals("g5-reload") || scenario.equals("g5-stress-reload");
+        boolean g1Reload = scenario.equals("g1-reload") || daylightReload || navReload;
         boolean dockReload = scenario.equals("dock-rejoin");
         boolean hangar = scenario.equals("hangar") || scenario.equals("hangar-reload");
         boolean hangarReload = scenario.equals("hangar-reload");
@@ -286,8 +313,8 @@ public final class ClientSmoke {
         }
         check(++elapsed < (cabinTest ? 48000 : 3400), "timed out " + mc.screen);
         if (testWorld == null && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
-            if (residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
-                testWorld = residentReload ? ResidentSmoke.reopen(mc) : seatReload ? SeatSmoke.reopen(mc) : fluidReload ? FluidSmoke.reopen(mc) : cargoReload ? CargoSmoke.reopen(mc) : dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
+            if (g1Reload || residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
+                testWorld = navReload ? NavigationSmoke.reopen(mc) : daylightReload ? DaylightSmoke.reopen(mc) : g1Reload ? GungnirSmoke.reopen(mc) : residentReload ? ResidentSmoke.reopen(mc) : seatReload ? SeatSmoke.reopen(mc) : fluidReload ? FluidSmoke.reopen(mc) : cargoReload ? CargoSmoke.reopen(mc) : dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
                         : machineReload ? MachineSmoke.reopen(mc) : CabinSmoke.reopen(mc);
                 return;
             }
@@ -295,7 +322,7 @@ public final class ClientSmoke {
             return;
         }
         var p = mc.player;
-        if ((residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
+        if ((g1Reload || residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
             check(elapsed < 1500, "test reload timed out on " + mc.screen);
             if (elapsed % 100 == 0) System.out.println("G0 reload screen " + mc.screen);
             // Only the fresh, named fixture in build/smoke. Exercise vanilla's non-destructive backup path.
@@ -311,14 +338,55 @@ public final class ClientSmoke {
                 }
             }
         }
-        boolean panel = "panel".equals(System.getProperty("starship.g0"));
+        boolean panel = "panel".equals(scenario) || "g1".equals(scenario) || "g1-iris".equals(scenario)
+                || scenario.startsWith("g1-daylight");
         if (testWorld == null || p == null || mc.level == null || mc.getOverlay() != null
                 || (mc.screen != null && !(panel && mc.screen.getClass().getSimpleName().equals("CabinPanel"))
+                && !(navigation && scenario.endsWith("-impact") && mc.screen instanceof net.minecraft.client.gui.screens.DeathScreen)
+                && !(navigation && (mc.screen.getClass().getSimpleName().equals("NavigationScreen")
+                || mc.screen.getClass().getSimpleName().equals("CabinPanel")))
                 && !(cabinTest && mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen))) return;
         var server = mc.getSingleplayerServer();
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
         if (cabinTest) {
+            if (scenario.startsWith("g1-light")) {
+                try {
+                    CrewLightSmoke.step(mc, ++tick, scenario);
+                } catch (RuntimeException failure) {
+                    failure.printStackTrace();
+                    Files.writeString(Path.of("result.txt"), "FAIL " + failure);
+                    mc.stop();
+                }
+                return;
+            }
+            if (navigation) {
+                try {
+                    NavigationSmoke.step(mc, ++tick, scenario, testWorld);
+                } catch (RuntimeException failure) {
+                    if (!scenario.startsWith("g51")) throw failure;
+                    failure.printStackTrace();
+                    Files.writeString(Path.of("result.txt"), "FAIL " + failure);
+                    mc.stop();
+                }
+                return;
+            }
+            if (scenario.startsWith("g1-daylight")) {
+                DaylightSmoke.step(mc, ++tick, daylightReload, testWorld);
+                return;
+            }
+            if (scenario.equals("g1-transit")) {
+                GungnirTransitSmoke.step(mc, ++tick);
+                return;
+            }
+            if (scenario.equals("g1-rain") || scenario.equals("g1-rain-iris")) {
+                GungnirRainSmoke.step(mc, ++tick);
+                return;
+            }
+            if (scenario.equals("g1") || scenario.equals("g1-iris") || g1Reload) {
+                GungnirSmoke.step(mc, ++tick, g1Reload, testWorld);
+                return;
+            }
             if ("decklab".equals(scenario)) {
                 DeckLab.step(mc, ++tick);
                 return;

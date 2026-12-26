@@ -5,6 +5,8 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
+import dev.starship.cabin.DaylightDeck;
+import dev.starship.cabin.GungnirDeck;
 import dev.starship.core.geometry.Point;
 import dev.starship.core.geometry.Pose;
 import dev.starship.platform.ShipAccess;
@@ -17,6 +19,24 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 
 final class CabinCommands {
+    static LiteralArgumentBuilder<CommandSourceStack> starships() {
+        var node = Commands.literal("g1");
+        node.then(Commands.literal("daylight").executes(ctx -> run(ctx.getSource(), "daylight")));
+        node.then(Commands.literal("gungnir").executes(ctx -> run(ctx.getSource(), "gungnir")));
+        for (String action : List.of("stop", "status")) {
+            node.then(Commands.literal(action).executes(ctx -> {
+                var source = ctx.getSource();
+                var cabin = CabinEntity.current(source.getPlayerOrException());
+                if (cabin == null || !cabin.plan().starship()) {
+                    source.sendFailure(Component.translatable("starship.g1.aboard"));
+                    return 0;
+                }
+                return run(source, action);
+            }));
+        }
+        return node;
+    }
+
     static LiteralArgumentBuilder<CommandSourceStack> tree() {
         var node = Commands.literal("g0").executes(ctx -> help(ctx.getSource()));
         node.then(Commands.literal("help").executes(ctx -> help(ctx.getSource())));
@@ -46,6 +66,38 @@ final class CabinCommands {
         }
         var level = p.serverLevel();
         boolean success;
+        if (action.equals("gungnir") || action.equals("daylight")) {
+            boolean daylight = action.equals("daylight");
+            var plan = daylight ? CabinPlan.DAYLIGHT : CabinPlan.GUNGNIR;
+            if (ship != null || !p.onGround() || p.getAbilities().flying) {
+                source.sendFailure(Component.translatable("starship.g1.ground"));
+                return 0;
+            }
+            ship = Starship.CABIN.get().create(level);
+            if (ship == null) return 0;
+            // Place the player on the approach axis of the model's actual entrance.
+            float yaw = Mth.wrapDegrees(p.getYRot() - (daylight ? 90 : 0));
+            var offset = daylight ? new Point(-10, DaylightDeck.RISE, -DaylightDeck.HATCH_Z)
+                    : new Point(-GungnirDeck.WELL.x(), GungnirDeck.RISE, 6 - GungnirDeck.WELL.z());
+            var center = new Pose(p.getX(), p.getY(), p.getZ(), yaw).world(offset);
+            ship.moveTo(center.x(), center.y(), center.z(), yaw, 0);
+            if (!ship.prepareDock(p, plan) || !level.addFreshEntity(ship)) {
+                ship.discard();
+                source.sendFailure(Component.translatable("starship.g1.clearance"));
+                return 0;
+            }
+            if (!ShipAccess.hasFlightKey(p)) {
+                var key = Starship.FLIGHT_KEY.get().getDefaultInstance();
+                var inventory = p.getInventory();
+                int slot = inventory.getItem(8).isEmpty() ? 8 : inventory.getFreeSlot();
+                if (slot >= 0) inventory.setItem(slot, key);
+                else p.drop(key, false);
+                p.inventoryMenu.broadcastChanges();
+            }
+            source.sendSuccess(() -> Component.translatable(daylight
+                    ? "starship.g1.daylight.ready" : "starship.g1.ready"), false);
+            return 1;
+        }
         if (ship == null && (action.equals("dock") || action.equals("dock_hangar"))) {
             var plan = action.equals("dock_hangar") ? CabinPlan.OPEN_HANGAR : CabinPlan.DOCK;
             ship = Starship.CABIN.get().create(level);
@@ -73,8 +125,11 @@ final class CabinCommands {
             var feet = String.format(java.util.Locale.ROOT, "%.3f, %.3f, %.3f", pos.x(), pos.y(), pos.z());
             var movement = !body.supported() ? "air" : body.crouching() ? "sneak" : body.sprinting() ? "sprint"
                     : body.vx() != 0 || body.vz() != 0 ? "walk" : "still";
-            var status = Component.translatable("starship.g0.status", ship.getStringUUID(), feet,
-                    Component.translatable("starship.g0.state." + movement), ship.blocks().size(), ship.epoch());
+            var state = Component.translatable("starship.g0.state." + movement);
+            var status = ship.plan().starship()
+                    ? Component.translatable("starship.g1.status", Component.translatable(ship.plan() == CabinPlan.DAYLIGHT
+                            ? "starship.g1.daylight.title" : "starship.g1.title"), ship.getStringUUID(), feet, state, ship.blocks().size())
+                    : Component.translatable("starship.g0.status", ship.getStringUUID(), feet, state, ship.blocks().size(), ship.epoch());
             source.sendSuccess(() -> status, false);
             return 1;
         } else success = ship != null && ship.control(p, action);

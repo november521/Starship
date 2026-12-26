@@ -13,6 +13,10 @@ public final class Deck {
     private final ShapePages shapes;
     private final Gangway opening;
     private FluidContact.Sampler fluids;
+    private java.util.function.Predicate<Point> lift;
+
+    public void lift(java.util.function.Predicate<Point> test) { lift = test; }
+    boolean onLift(Point feet) { return lift != null && lift.test(feet); }
 
     public Deck() { this(SpaceSize.CABIN); }
 

@@ -70,9 +70,17 @@ public final class ShipSpace {
     }
 
     public static boolean withinWorld(Entity ship, AABB bounds) {
+        return withinWorld(ship, bounds, false);
+    }
+
+    /** Only the G1 adapter opts in to flight above the last buildable section.
+     * The world's actual height and the limits of all other craft stay unchanged. */
+    public static boolean withinWorld(Entity ship, AABB bounds, boolean skyFlight) {
         var level = ship.level();
         var border = level.getWorldBorder();
-        return bounds.minY >= level.getMinBuildHeight() && bounds.maxY < level.getMaxBuildHeight()
+        boolean sky = skyFlight && level.dimension() == net.minecraft.world.level.Level.OVERWORLD
+                && level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling();
+        return bounds.minY >= level.getMinBuildHeight() && bounds.maxY < level.getMaxBuildHeight() + (sky ? 96 : 0)
                 && bounds.minX >= border.getMinX() && bounds.maxX <= border.getMaxX()
                 && bounds.minZ >= border.getMinZ() && bounds.maxZ <= border.getMaxZ();
     }
@@ -87,8 +95,18 @@ public final class ShipSpace {
     }
 
     public static boolean clear(Entity ship, AABB bounds) {
+        return terrain(ship, bounds) == Clearance.CLEAR;
+    }
+
+    public enum Clearance { CLEAR, LOADING, BLOCKED, BORDER }
+
+    public static Clearance terrain(Entity ship, AABB bounds) {
+        return terrain(ship, bounds, false);
+    }
+
+    public static Clearance terrain(Entity ship, AABB bounds, boolean skyFlight) {
         var level = ship.level();
-        if (!withinWorld(ship, bounds)) return false;
+        if (!withinWorld(ship, bounds, skyFlight)) return Clearance.BORDER;
 
         // Vanilla may consult adjacent blocks with overhanging collision shapes.
         boolean empty = true;
@@ -97,14 +115,14 @@ public final class ShipSpace {
         for (int x = Mth.floor(bounds.minX - 1.000001) >> 4; x <= Mth.floor(bounds.maxX + 1.000001) >> 4; x++) {
             for (int z = Mth.floor(bounds.minZ - 1.000001) >> 4; z <= Mth.floor(bounds.maxZ + 1.000001) >> 4; z++) {
                 var chunk = level.getChunkSource().getChunkNow(x, z);
-                if (chunk == null || !level.hasChunk(x, z)) return false;
+                if (chunk == null || !level.hasChunk(x, z)) return Clearance.LOADING;
                 // One air flag per 16³ section is sufficient high above the terrain.
                 for (int i = Math.max(0, bottom); empty && i <= top && i < chunk.getSections().length; i++) {
                     empty = chunk.getSection(i).hasOnlyAir();
                 }
             }
         }
-        return empty || !level.getBlockCollisions(ship, bounds).iterator().hasNext();
+        return empty || !level.getBlockCollisions(ship, bounds).iterator().hasNext() ? Clearance.CLEAR : Clearance.BLOCKED;
     }
 
     /** Resolve the decoration target on the server from the player's view and deck geometry. */
