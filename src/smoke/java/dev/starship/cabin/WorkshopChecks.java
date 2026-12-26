@@ -89,6 +89,7 @@ public final class WorkshopChecks {
         if (step < 40) ProfileFleet.tick();
         switch (step) {
             case 0 -> {
+                CrewOwnershipChecks.verify(level);
                 var wall = room.pos(new Cell(-4, 0, 0));
                 check(!level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState()), "wrote hull");
                 check(!level.isInWorldBounds(wall) && level.isInWorldBounds(room.pos(RECEIVER))

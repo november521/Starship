@@ -6,7 +6,9 @@ import dev.starship.client.CabinClient;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -17,7 +19,8 @@ public final class ReturnSmoke {
     private static Welcome test;
     private static volatile int step = -1;
     private static volatile RuntimeException error;
-    private static boolean attached;
+    private static boolean attached, transferred;
+    private static UUID transfer;
     private static int samples;
     private static double maxDrop;
 
@@ -50,12 +53,22 @@ public final class ReturnSmoke {
                     && Math.abs(mc.player.getY() + 34) < .001 && Math.abs(mc.player.getX() - 1.5) < .001)
                 attached = true;
         }
-        if (now == 283) {
+        if (now < 283 || mc.level == null || mc.player == null) return;
+        var server = mc.getSingleplayerServer();
+        if (transfer == null) {
             if (!attached || samples < 10 || maxDrop > 2 || CabinClient.active() != null || mc.player.getY() > -59)
                 throw new IllegalStateException("Late deck client samples=" + samples + " drop=" + maxDrop
                         + " attached=" + attached + " position=" + mc.player.position());
+            transfer = server.submit(test::boardForTransfer).join();
+        } else if (!transferred) {
+            var active = CabinClient.active();
+            if (active == null || !active.getUUID().equals(transfer) || !active.isPilot(mc.player)) return;
+            server.submit(test::changeDimension).join();
+            transferred = true;
+        } else if (mc.level.dimension() == Level.NETHER && CabinClient.active() == null
+                && server.submit(test::detached).join()) {
             Files.writeString(Path.of("result.txt"), "PASS deck published 56 server ticks late, pilot and local feet, "
-                    + "external teleport, missing ship timeout, invalid dimension and NaN, maxServerDrop="
+                    + "external teleport, missing ship timeout, invalid dimension and NaN, pilot released in Nether, maxServerDrop="
                     + test.drop() + " maxClientDrop=" + maxDrop + " samples=" + samples);
             mc.stop();
         }

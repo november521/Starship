@@ -4,12 +4,14 @@ import dev.starship.Starship;
 import dev.starship.core.geometry.Point;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 
 /** Simulate the player record arriving before its chunk entity, without altering chunk IO. */
 public final class Welcome {
     private static final double HEIGHT = -34;
     private final ServerPlayer player;
     private final CabinEntity cabin;
+    private CabinEntity transfer;
     private final Point feet = new Point(1, 0, -1.5);
     private final long start;
     private int holds;
@@ -96,6 +98,28 @@ public final class Welcome {
             released();
         }
         return time;
+    }
+
+    /** Use an actual connection. A FakePlayer cannot receive NeoForge's dimension setup. */
+    public UUID boardForTransfer() {
+        var level = player.serverLevel();
+        transfer = Starship.CABIN.get().create(level);
+        transfer.moveTo(.5, HEIGHT, .5, 0, 0);
+        check(transfer.prepare(false) && level.addFreshEntity(transfer) && transfer.board(player)
+                && transfer.isPilot(player), "board before dimension change");
+        return transfer.getUUID();
+    }
+
+    public void changeDimension() {
+        check(CabinEntity.current(player) == transfer, "lost ship before change");
+        player.teleportTo(player.serverLevel().getServer().getLevel(Level.NETHER), .5, 80, .5, 0, 0);
+    }
+
+    public boolean detached() {
+        return player.level().dimension() == Level.NETHER && CabinEntity.current(player) == null
+                && !transfer.contains(player) && !transfer.isPilot(player)
+                && !CabinColumns.of(transfer.level()).occupants.containsKey(player.getUUID())
+                && !player.getPersistentData().contains(CrewReturn.SESSION);
     }
 
     public UUID id() { return cabin.getUUID(); }
