@@ -55,18 +55,18 @@ public final class CabinSurface {
 
     final PendingBreaks pending = new PendingBreaks();
     private final SpaceSize size;
-    private final LocalLight emptyLight;
+    private final CabinLighting preset;
     private LocalLight lighting;
     private final int width, depth;
     private final Page[] pages;
     private final Map<Cell, BlockState> dynamic = new HashMap<>();
     private final Map<Cell, BlockState> view = Collections.unmodifiableMap(dynamic);
 
-    CabinSurface(SpaceSize size) {
-        this.size = size;
-        // Immutable after construction. Only edited ships need a private propagation queue and pages.
-        emptyLight = size.equals(GungnirDeck.SIZE) ? Presets.GUNGNIR
-                : size.equals(DaylightDeck.SIZE) ? Presets.DAYLIGHT : null;
+    CabinSurface(CabinPlan plan) { this(CabinLighting.of(plan)); }
+
+    CabinSurface(CabinLighting preset) {
+        this.preset = preset;
+        this.size = preset.size;
         width = (size.width() + SIDE - 1) / SIDE;
         depth = (size.length() + SIDE - 1) / SIDE;
         pages = new Page[width * depth * ((size.height() + SIDE - 1) / SIDE)];
@@ -83,7 +83,7 @@ public final class CabinSurface {
         return state != null && !state.isAir() && (state.hasBlockEntity() || !state.getFluidState().isEmpty());
     }
 
-    public int ambient() { return size.equals(SpaceSize.CABIN) || size.equals(GungnirDeck.SIZE) || size.equals(DaylightDeck.SIZE) ? 13 : 8; }
+    public int ambient() { return preset.ambient; }
 
     /** A dynamic renderer receives one light sample, even when a model has six faces. */
     public int lightAt(Cell c) {
@@ -97,34 +97,12 @@ public final class CabinSurface {
     }
 
     private int lightAt(int x, int y, int z) {
-        if (lighting == null) return emptyLight == null ? ambient() : Math.max(ambient(), emptyLight.get(x, y, z));
+        if (lighting == null) return preset.emptyLight(x, y, z);
         int light = Math.max(ambient(), lighting.get(x, y, z));
         if (!lighting.opaque(x, y, z)) return light;
         light = Math.max(light, Math.max(lighting.get(x + 1, y, z), lighting.get(x - 1, y, z)));
         light = Math.max(light, Math.max(lighting.get(x, y + 1, z), lighting.get(x, y - 1, z)));
         return Math.max(light, Math.max(lighting.get(x, y, z - 1), lighting.get(x, y, z + 1)));
-    }
-
-    private static final class Presets {
-        static final LocalLight GUNGNIR = settled(GungnirDeck.SIZE);
-        static final LocalLight DAYLIGHT = settled(DaylightDeck.SIZE);
-
-        private static LocalLight settled(SpaceSize size) {
-            var light = newField(size);
-            light.settle(ignored -> {});
-            return light;
-        }
-    }
-
-    private static LocalLight newField(SpaceSize size) {
-        var light = new LocalLight(size);
-        if (size.equals(GungnirDeck.SIZE))
-            GungnirDeck.ceilingLights(cell -> light.set(cell, false, 15));
-        if (size.equals(DaylightDeck.SIZE)) {
-            for (int z = -12; z < 11; z += 2) for (int x : new int[]{-2, 2})
-                light.set(new Cell(x, 2, z), false, 15);
-        }
-        return light;
     }
 
     public LocalLight lighting() { return lighting; }
@@ -144,7 +122,7 @@ public final class CabinSurface {
 
     /** A machine animation must never invalidate all the floor tiles in its section. */
     void change(Cell c, BlockState before, BlockState after, CabinGrid mirror) {
-        if (lighting == null) lighting = newField(size);
+        if (lighting == null) lighting = preset.newField();
         int emission = after.isAir() ? 0 : mirror != null
                 ? after.getLightEmission(mirror.getLevel(), mirror.pos(c))
                 : after.hasBlockEntity() ? 0 : after.getLightEmission(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
@@ -152,7 +130,7 @@ public final class CabinSurface {
                 && after.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         // Only fixture cells reach 15 in the unedited field. Removing an opaque cover (or
         // replacing it with transparent glass) must bring the built-in strip back immediately.
-        if (!solid && emptyLight != null && emptyLight.get(c.x(), c.y(), c.z()) == 15) emission = 15;
+        if (!solid && preset.fixture(c)) emission = 15;
         boolean changedOcclusion = lighting.opaque(c.x(), c.y(), c.z()) != solid;
         lighting.set(c, solid, Math.clamp(emission, 0, 15));
         if (changedOcclusion) invalidate(c);

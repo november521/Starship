@@ -115,6 +115,13 @@ public final class DaylightDeck {
         for (var cell : DOOR) deck.set(cell, open ? CellShape.EMPTY : CLOSED);
     }
 
+    static void ceilingLights(Consumer<Cell> place) {
+        for (int z = -12; z < 11; z += 2) {
+            place.accept(new Cell(-2, 2, z));
+            place.accept(new Cell(2, 2, z));
+        }
+    }
+
     static void barriers(Consumer<Cell> place) { STRUCTURE.keySet().forEach(place); }
 
     static boolean buildable(int x, int y, int z) {

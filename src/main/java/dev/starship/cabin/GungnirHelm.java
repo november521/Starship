@@ -1,8 +1,6 @@
 package dev.starship.cabin;
 
 import dev.starship.core.controls.Keys;
-import dev.starship.core.design.DaylightSpec;
-import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.flight.Flight;
 import dev.starship.core.geometry.Pose;
 
@@ -41,12 +39,11 @@ final class GungnirHelm {
     Pose advance(int now, Pose grid, CabinPlan plan) {
         if (now - expires >= 0) stop();
         if (keys == blocked) return grid;
-        boolean daylight = plan == CabinPlan.DAYLIGHT;
-        motion = motion.step(keys, daylight ? DaylightSpec.INSTANCE.limits() : GungnirSpec.INSTANCE.limits());
+        motion = motion.step(keys, plan.spec().limits());
         if (!moving()) return grid;
-        if (daylight) return motion.advance(grid);
-        var bow = new Pose(grid.x(), grid.y(), grid.z(), grid.yaw() + BOW);
+        if (plan.bowOffset == 0) return motion.advance(grid);
+        var bow = new Pose(grid.x(), grid.y(), grid.z(), grid.yaw() + plan.bowOffset);
         var next = motion.advance(bow);
-        return new Pose(next.x(), next.y(), next.z(), Math.IEEEremainder(next.yaw() - BOW, 360));
+        return new Pose(next.x(), next.y(), next.z(), Math.IEEEremainder(next.yaw() - plan.bowOffset, 360));
     }
 }

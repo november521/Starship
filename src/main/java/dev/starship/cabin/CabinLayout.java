@@ -38,8 +38,7 @@ final class CabinLayout {
         if (!cells.isEmpty()) throw new IllegalStateException("Cannot resize an occupied grid");
         plan = next;
         deck = new Deck(plan.size, plan.opening);
-        if (plan == CabinPlan.GUNGNIR) GungnirDeck.install(deck);
-        if (plan == CabinPlan.DAYLIGHT) DaylightDeck.install(deck);
+        plan.install(deck);
     }
     private final Map<Cell, BlockState> cells = new HashMap<>();
     private int wet;
