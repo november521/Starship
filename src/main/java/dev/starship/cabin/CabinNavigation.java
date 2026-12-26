@@ -1,7 +1,5 @@
 package dev.starship.cabin;
 
-import dev.starship.core.design.DaylightSpec;
-import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.geometry.Pose;
 import dev.starship.cruise.CruiseCourse;
 import dev.starship.cruise.JumpSequence;
@@ -128,9 +126,8 @@ final class CabinNavigation {
                 from = new Pose(from.x(), height, from.z(), from.yaw());
                 if (target != null) target = new Pose(target.x(), height, target.z(), target.yaw());
             }
-            boolean large = ship.plan() == CabinPlan.GUNGNIR;
-            var planned = new CruiseCourse(from, large ? GungnirHelm.BOW : 0,
-                    (large ? GungnirSpec.INSTANCE : DaylightSpec.INSTANCE).limits().turn(),
+            var plan = ship.plan();
+            var planned = new CruiseCourse(from, plan.bowOffset, plan.spec().limits().turn(),
                     request.value(), target, request.automatic());
             if (skip && planned.target() != null && !ShipSpace.withinWorld(ship, physical.bounds(planned.target()), true))
                 return reject(p, "border");

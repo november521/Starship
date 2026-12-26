@@ -79,10 +79,7 @@ final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.
         // Install every state before loading a single block entity or notifying neighbours.
         supportFaces();
         // Navigation in the backing columns must see the immutable bulkheads too.
-        if (cabin.plan() == CabinPlan.GUNGNIR)
-            GungnirDeck.forEachBarrier(c -> support(c.x(), c.y(), c.z()));
-        if (cabin.plan() == CabinPlan.DAYLIGHT)
-            DaylightDeck.barriers(c -> support(c.x(), c.y(), c.z()));
+        cabin.plan().barriers(c -> support(c.x(), c.y(), c.z()));
         if (getLevel() instanceof ServerLevel) {
             cabin.blocks().forEach((c, state) -> at(pos(c)).seed(pos(c), state));
             restore(saved.getCompound("Machines"));

@@ -134,7 +134,7 @@ public final class CabinEntity extends Entity {
     public boolean driving(Player player) { return plan().starship() && isPilot(player); }
 
     /** The world yaw of the nose, independent of the player's free look. */
-    public float bow() { return Mth.wrapDegrees(heading() + (plan() == CabinPlan.GUNGNIR ? GungnirHelm.BOW : 0)); }
+    public float bow() { return Mth.wrapDegrees(heading() + plan().bowOffset); }
 
     public net.minecraft.core.BlockPos storage(Cell c) {
         var grid = interior.grid();
@@ -676,7 +676,7 @@ public final class CabinEntity extends Entity {
     boolean joinAt(ServerPlayer p, Point at, Point previous) {
         if (!plan().starship() || crew.size() >= CrewDelta.LIMIT || travelling() || navigation().overflight() || isRemoved()
                 || !admits(p) || current(p) != null || p.level() != level() || p.isPassenger()
-                || (plan() == CabinPlan.GUNGNIR ? !GungnirDeck.inside(at) : DaylightDeck.contact(at, hatchOpen()) == null)
+                || !plan().admitsContact(at, hatchOpen())
                 || !freePad(at) || !interior.ready() && !interior.connect()) return false;
         Walker body;
         if (previous != null && p.onGround() && at.y() == 0 && DaylightDeck.atThreshold(at)
@@ -1037,7 +1037,7 @@ public final class CabinEntity extends Entity {
         flight.stop();
         m.chair = chair;
         pilot = p.getUUID();
-        m.yaw = plan() == CabinPlan.DAYLIGHT ? 0 : GungnirHelm.BOW;
+        m.yaw = plan().bowOffset;
         m.pitch = 0;
         if (p.getAbilities().flying) {
             p.getAbilities().flying = false;
@@ -1048,8 +1048,7 @@ public final class CabinEntity extends Entity {
 
     private void stand(Member m) {
         if (!flight.navigation.autopilot(m.player.getUUID()) || !canPilot(m.player)) flight.stop();
-        var exit = plan() == CabinPlan.DAYLIGHT ? DaylightDeck.bridgeExit(m.chair.aisle(), this::freePad)
-                : GungnirDeck.bridgeExit(m.chair.aisle(), this::freePad);
+        var exit = plan().bridgeExit(m.chair.aisle(), this::freePad);
         m.chair = null;
         pilot = null;
         if (!flight.navigation.autopilot(m.player.getUUID())) m.pitch = 8;
