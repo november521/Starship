@@ -33,6 +33,7 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void register(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(Starship.CABIN.get(), CabinRenderer::new);
         event.registerEntityRenderer(Starship.DAYLIGHT.get(), ctx -> new ShipRenderer(ctx, "daylight"));
         event.registerEntityRenderer(Starship.GUNGNIR.get(), ctx -> new ShipRenderer(ctx, "gungnir"));
     }
@@ -59,7 +60,6 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
-        PlacementGuide.tick(mc);
         if (mc.player == null || !(mc.player.getVehicle() instanceof ShipEntity)) {
             previous = -1;
             return;

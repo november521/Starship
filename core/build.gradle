@@ -3,11 +3,24 @@ apply from: rootProject.file('gradle/java.gradle')
 
 test { useJUnitPlatform() }
 
+// An explicit, build-only API for the headless modules. javac must not see
+// flight/input constants that could otherwise be inlined before bytecode checks.
+def geometryJar = tasks.register('geometryJar', Jar) {
+    archiveClassifier = 'geometry'
+    destinationDirectory = layout.buildDirectory.dir('api')
+    from sourceSets.main.output.classesDirs
+    include 'dev/starship/core/geometry/*.class'
+}
+configurations.consumable('geometryElements') {
+    outgoing.artifact(geometryJar)
+}
+
 // Keep the production engine runnable with the JDK alone.
 def verifyCoreIsolation = tasks.register('verifyCoreIsolation') {
     group = 'verification'
     description = 'Reject third-party compile and runtime dependencies in the simulation.'
-    def dependencies = files(sourceSets.main.compileClasspath, configurations.runtimeClasspath)
+    def main = sourceSets.main
+    def dependencies = files(main.compileClasspath, main.runtimeClasspath - main.output)
     inputs.files(dependencies)
     doLast {
         if (!dependencies.empty) {

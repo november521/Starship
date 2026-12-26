@@ -16,6 +16,9 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.BackupConfirmScreen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -32,7 +35,11 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryUtil;
 
 /** Opt-in integration test. Operates only the fresh level created by this test. */
 @EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
@@ -47,10 +54,60 @@ public final class ClientSmoke {
     private static UUID vessel;
     private static int arrivalWait;
 
-    private static void shot(Minecraft mc, String name) throws IOException {
-        try (var image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+    private static String pendingShot;
+
+    static void shot(Minecraft mc, String name) throws IOException {
+        if (!System.getProperty("starship.g0", "").isEmpty()) {
+            pendingShot = name;
+            return;
+        }
+        capture(mc, name);
+    }
+
+    @SubscribeEvent public static void afterRender(RenderFrameEvent.Post event) throws IOException {
+        if ("walkthrough".equals(System.getProperty("starship.g0"))) WalkthroughSmoke.render(Minecraft.getInstance());
+        if ("course".equals(System.getProperty("starship.g0"))) CourseSmoke.render(Minecraft.getInstance());
+        if ("motion".equals(System.getProperty("starship.g0"))) MotionSmoke.render(Minecraft.getInstance());
+        if (pendingShot != null) {
+            capture(Minecraft.getInstance(), pendingShot);
+            pendingShot = null;
+        }
+    }
+
+    static void capture(Minecraft mc, String name) throws IOException {
+        var target = mc.getMainRenderTarget();
+        try (var image = Screenshot.takeScreenshot(target)) {
+            if (blank(image)) {
+                // Some drivers return an empty texture read when two development windows overlap.
+                // Read the actual color attachment instead and restore OpenGL state immediately.
+                int previous = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+                var pixels = MemoryUtil.memAllocInt(target.width * target.height);
+                try {
+                    GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
+                    GL11.glReadPixels(0, 0, target.width, target.height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    for (int y = 0; y < target.height; y++) {
+                        for (int x = 0; x < target.width; x++) {
+                            image.setPixelRGBA(x, target.height - 1 - y, pixels.get(y * target.width + x) | 0xff000000);
+                        }
+                    }
+                } finally {
+                    GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
+                    MemoryUtil.memFree(pixels);
+                }
+                if (blank(image)) {
+                    System.out.println("No visible frame for " + name);
+                    return;
+                }
+            }
             image.writeToFile(Path.of(name + ".png"));
         }
+    }
+
+    private static boolean blank(com.mojang.blaze3d.platform.NativeImage image) {
+        for (int y = 0; y < image.getHeight(); y += 37)
+            for (int x = 0; x < image.getWidth(); x += 37)
+                if ((image.getPixelRGBA(x, y) & 0xffffff) != 0) return false;
+        return true;
     }
 
     private static void check(boolean condition, String message) {
@@ -141,8 +198,7 @@ public final class ClientSmoke {
             player.setXRot((float) Math.toDegrees(Math.atan2(player.getEyeHeight(), Math.hypot(dx, dz))));
             mc.options.hideGui = false;
         } else if (travel == 57) {
-            check(ship.previewPlacement(player).filter(TARGETS[stops]::equals).isPresent(), "preview" + status);
-            shot(mc, "gungnir-guide-" + (level + 1));
+            shot(mc, "gungnir-before-placement-" + (level + 1));
             mc.options.hideGui = true;
             PacketDistributor.sendToServer(new Edit(true));
         } else if (travel == 73) {
@@ -180,28 +236,224 @@ public final class ClientSmoke {
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(10);
         mc.options.hideGui = true;
-        testWorld = "FlightTest-" + System.currentTimeMillis();
+        testWorld = ("decklab".equals(System.getProperty("starship.g0"))
+                ? "Starship - Deck Lab " : "FlightTest-") + System.currentTimeMillis();
         var settings = new LevelSettings(testWorld, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                 new GameRules(), WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(testWorld, settings, new WorldOptions(7, false, false),
-                registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)
+                registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(
+                        "formation".equals(System.getProperty("starship.g0")) ? WorldPresets.NORMAL : WorldPresets.FLAT)
                         .value().createWorldDimensions(), mc.screen);
     }
 
-    @SubscribeEvent
+    private static boolean hidden;
+
+    @SubscribeEvent public static void before(ClientTickEvent.Pre event) {
+        if (MiningSmoke.held()) MiningSmoke.syntheticFocus(Minecraft.getInstance(), true);
+    }
+
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void after(ClientTickEvent.Post event) throws IOException {
         if (!Boolean.getBoolean("starship.smoke")) return;
         var mc = Minecraft.getInstance();
-        check(++elapsed < 3400, "timed out " + mc.screen);
+        if (!hidden && !Boolean.getBoolean("starship.showSmoke")) {
+            org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
+            hidden = true;
+        }
+        if (MiningSmoke.held()) MiningSmoke.syntheticFocus(mc, false);
+        // Automated input owns the camera only in this isolated Gradle test instance.
+        if (mc.screen == null && mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
+        boolean cabinTest = !System.getProperty("starship.g0", "").isEmpty();
+        String scenario = System.getProperty("starship.g0", "");
+        boolean dock = scenario.startsWith("dock");
+        boolean residentReload = scenario.equals("residents-reload");
+        boolean seatReload = scenario.equals("seats-reload");
+        boolean fluidReload = scenario.equals("fluids-reload");
+        boolean cargoReload = scenario.equals("cargo-reload");
+        boolean dockReload = scenario.equals("dock-rejoin");
+        boolean hangar = scenario.equals("hangar") || scenario.equals("hangar-reload");
+        boolean hangarReload = scenario.equals("hangar-reload");
+        boolean freedom = scenario.startsWith("freedom") || scenario.startsWith("unlisted");
+        boolean freedomReload = freedom && scenario.endsWith("-reload");
+        boolean machineReload = "machines-reload".equals(System.getProperty("starship.g0"));
+        if (CrewClient.enabled()) {
+            CrewClient.step(mc);
+            return;
+        }
+        if ("observer".equals(System.getProperty("starship.g0"))) {
+            PairSmoke.observer(mc);
+            return;
+        }
+        check(++elapsed < (cabinTest ? 48000 : 3400), "timed out " + mc.screen);
         if (testWorld == null && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+            if (residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) {
+                testWorld = residentReload ? ResidentSmoke.reopen(mc) : seatReload ? SeatSmoke.reopen(mc) : fluidReload ? FluidSmoke.reopen(mc) : cargoReload ? CargoSmoke.reopen(mc) : dockReload ? DockSmoke.reopen(mc) : hangarReload ? HangarSmoke.reopen(mc) : freedomReload ? FreedomSmoke.reopen(mc)
+                        : machineReload ? MachineSmoke.reopen(mc) : CabinSmoke.reopen(mc);
+                return;
+            }
             createWorld(mc);
             return;
         }
         var p = mc.player;
-        if (testWorld == null || p == null || mc.level == null || mc.getOverlay() != null || mc.screen != null) return;
+        if ((residentReload || seatReload || fluidReload || cargoReload || dockReload || hangarReload || freedomReload || machineReload || scenario.equals("reload")) && testWorld != null && p == null) {
+            check(elapsed < 1500, "test reload timed out on " + mc.screen);
+            if (elapsed % 100 == 0) System.out.println("G0 reload screen " + mc.screen);
+            // Only the fresh, named fixture in build/smoke. Exercise vanilla's non-destructive backup path.
+            if (mc.screen instanceof BackupConfirmScreen prompt && testWorld.matches("FlightTest-[0-9]+")
+                    && prompt.getTitle().getString().equals(Component.translatable("selectWorld.backupQuestion.experimental").getString())) {
+                String backup = Component.translatable("selectWorld.backupJoinConfirmButton").getString();
+                for (var child : prompt.children()) {
+                    if (child instanceof Button button && button.active && button.getMessage().getString().equals(backup)) {
+                        System.out.println("G0 backing up test fixture before reload " + testWorld);
+                        button.onPress();
+                        return;
+                    }
+                }
+            }
+        }
+        boolean panel = "panel".equals(System.getProperty("starship.g0"));
+        if (testWorld == null || p == null || mc.level == null || mc.getOverlay() != null
+                || (mc.screen != null && !(panel && mc.screen.getClass().getSimpleName().equals("CabinPanel"))
+                && !(cabinTest && mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen))) return;
         var server = mc.getSingleplayerServer();
         check(server != null && testWorld.equals(server.getWorldData().getLevelName()), "unexpected world");
 
+        if (cabinTest) {
+            if ("decklab".equals(scenario)) {
+                DeckLab.step(mc, ++tick);
+                return;
+            }
+            if ("lifecycle".equals(scenario)) {
+                LifecycleSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("return".equals(scenario)) {
+                ReturnSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("footing".equals(scenario)) {
+                FootingSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("catchup".equals(scenario)) {
+                CatchupSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("formation".equals(scenario)) {
+                FormationSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("pool".equals(scenario)) {
+                PoolSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("fluids".equals(scenario) || fluidReload) {
+                FluidSmoke.step(mc, ++tick, fluidReload, testWorld);
+                return;
+            }
+            if ("mechanics".equals(scenario)) {
+                MechanicalSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("cargo".equals(scenario) || cargoReload) {
+                CargoSmoke.step(mc, cargoReload);
+                return;
+            }
+            if ("passage".equals(scenario)) {
+                PassageSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("crowd".equals(scenario)) {
+                CrowdSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("residents".equals(scenario) || residentReload) {
+                ResidentSmoke.step(mc, ++tick, residentReload, testWorld);
+                return;
+            }
+            if ("spill".equals(scenario)) {
+                SpillSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("seats".equals(scenario) || seatReload) {
+                SeatSmoke.step(mc, ++tick, seatReload);
+                return;
+            }
+            if ("mining".equals(scenario) || "modmining".equals(scenario)) {
+                MiningSmoke.step(mc, ++tick, scenario.equals("modmining"));
+                return;
+            }
+            if (dock) {
+                DockSmoke.step(mc, ++tick, scenario);
+                return;
+            }
+            if (hangar) {
+                HangarSmoke.step(mc, ++tick, hangarReload);
+                return;
+            }
+            if (freedom) {
+                FreedomSmoke.step(mc, ++tick, scenario.startsWith("unlisted"), freedomReload);
+                return;
+            }
+            if (panel) {
+                PanelSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("pace".equals(System.getProperty("starship.g0"))) {
+                PaceSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("power".equals(System.getProperty("starship.g0"))) {
+                PowerSmoke.step(mc, ++tick);
+                return;
+            }
+            if (machineReload) {
+                MachineSmoke.restored(mc, ++tick);
+                return;
+            }
+            if ("machines".equals(System.getProperty("starship.g0"))) {
+                MachineSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("workshop".equals(System.getProperty("starship.g0"))) {
+                WorkshopSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("walkthrough".equals(System.getProperty("starship.g0"))) {
+                WalkthroughSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("course".equals(System.getProperty("starship.g0"))) {
+                CourseSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("controls".equals(scenario)) {
+                ControlsSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("motion".equals(System.getProperty("starship.g0"))) {
+                MotionSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("edges".equals(System.getProperty("starship.g0"))) {
+                EdgeSmoke.step(mc, ++tick);
+                return;
+            }
+            if ("host".equals(System.getProperty("starship.g0"))) {
+                PairSmoke.host(mc);
+                return;
+            }
+            if ("reload".equals(System.getProperty("starship.g0"))) {
+                CabinSmoke.restored(mc, ++tick);
+                return;
+            }
+            if ("profile".equals(System.getProperty("starship.g0"))) {
+                ProfileSmoke.step(mc, ++tick);
+                return;
+            }
+            CabinSmoke.step(mc, ++tick);
+            return;
+        }
         if (ModelReview.enabled()) {
             ModelReview.step(mc, ++tick);
             return;
@@ -223,7 +475,10 @@ public final class ClientSmoke {
                 p.onUpdateAbilities();
                 p.connection.sendCommand("tp @s 0 -51 0 0 0");
             }
-            case 70 -> p.connection.sendCommand("starship spawn");
+            case 70 -> {
+                Samples.begin();
+                p.connection.sendCommand("starship spawn");
+            }
             case 90 -> {
                 var found = mc.level.getEntitiesOfClass(ShipEntity.class, p.getBoundingBox().inflate(64));
                 check(found.size() == 1, "spawn " + found.size());
@@ -456,6 +711,7 @@ public final class ClientSmoke {
                 p.connection.sendCommand("tp @s 20410 125 -1972 -146 18");
             }
             case 1345 -> {
+                Samples.finish(mc, "legacy-two-ship-tour");
                 if (SchematicSmoke.available()) shot(mc, "gungnir-schematic");
                 Files.writeString(Path.of("result.txt"), "PASS spawn, render, board, edit, pilot, flight, turn, "
                         + "ascent, cabin, NBT, spawn checks, unknown version, walk, cruise cancel, blocked approach, "

@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.starship.cabin.create",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["CreateSeat", "SeatSave"],
+  "injectors": {"defaultRequire": 1}
+}

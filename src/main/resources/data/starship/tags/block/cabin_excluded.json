@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:nether_portal", "minecraft:end_portal", "minecraft:end_gateway",
+    "minecraft:respawn_anchor", "minecraft:tnt",
+    "minecraft:command_block", "minecraft:chain_command_block", "minecraft:repeating_command_block",
+    "minecraft:structure_block", "minecraft:jigsaw"
+  ]
+}

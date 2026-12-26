@@ -1,11 +1,26 @@
 // Opt-in client integration test. Never add these classes to the main source set.
-def smokeDir = layout.buildDirectory.dir('smoke')
+def scenario = providers.gradleProperty('g0').getOrElse('')
+def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechanics', 'residents', 'crowd', 'passage', 'cargo', 'spill', 'seats', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'profile', 'formation', 'catchup', 'pace', 'return', 'decklab', 'lifecycle', 'footing', 'power', 'observer', 'host', 'workshop', 'machines', 'motion', 'controls', 'course', 'walkthrough', 'pilot', 'mate'] ? "smoke-${scenario}" : 'smoke')
+if (scenario in ['residents-reload', 'fluids-reload', 'seats-reload', 'cargo-reload', 'hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
+if (scenario == 'cargo-reload' && providers.gradleProperty('replay').isPresent())
+    smokeDir = layout.buildDirectory.dir('smoke-cargo-replay')
+if (scenario == 'dock-rejoin') smokeDir = layout.buildDirectory.dir('smoke-dockbay')
+if (scenario == 'machines-reload') smokeDir = layout.buildDirectory.dir('smoke-machines')
+if (scenario == 'reload' && providers.gradleProperty('replay').isPresent())
+    smokeDir = layout.buildDirectory.dir(providers.gradleProperty('replay').get() in ['alpha8', 'retired'] ? 'smoke-alpha8' : 'smoke-replay')
 def reviewName = providers.gradleProperty('modelViews').getOrElse('')
 if (reviewName && !(reviewName ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException('Invalid modelViews name')
 neoForge.mods.starship.sourceSet(sourceSets.smoke)
 neoForge.runs.client {
     gameDirectory = smokeDir
     systemProperty 'starship.smoke', 'true'
+    if (scenario == 'formation') systemProperty 'starship.profileMeshes', 'true'
+    systemProperty 'starship.showSmoke', providers.gradleProperty('showSmoke').isPresent().toString()
+    systemProperty 'starship.retired', (providers.gradleProperty('replay').getOrElse('') == 'retired').toString()
+    systemProperty 'starship.g0', providers.gradleProperty('g0').getOrElse('')
+    if (scenario == 'pilot') programArguments.addAll('--username', 'G0Pilot')
+    if (scenario == 'mate') programArguments.addAll('--username', 'G0Mate')
+    if (scenario == 'observer') programArguments.addAll('--username', 'G0Observer')
     systemProperty 'starship.modelViews', reviewName
     systemProperty 'starship.fullHull', providers.gradleProperty('fullHull').getOrElse('false')
     if (reviewName) {
@@ -31,8 +46,11 @@ enableVsync:false
 tutorialStep:none
 soundCategory_master:0.0
 '''
+            if (scenario in ['pool', 'fluids', 'mechanics', 'residents', 'crowd', 'passage', 'cargo', 'spill', 'seats', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'decklab', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
         }
         new File(dir,'result.txt').text = 'RUNNING'
+        if (scenario == 'profile') new File(dir, 'timings.txt').text = ''
+        if (scenario == 'host') new File(dir, 'pair.txt').text = 'WAIT'
     }
     doLast {
         if (!new File(smokeDir.get().asFile,'result.txt').text.startsWith('PASS '))

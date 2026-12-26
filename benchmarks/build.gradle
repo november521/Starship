@@ -1,0 +1,118 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories { mavenCentral() }
+def engine = providers.gradleProperty("engine").getOrElse("starship")
+if (!(engine in ['starship', 'sable', 'terrain'])) throw new GradleException('Unknown engine')
+def label = providers.gradleProperty("sample").getOrElse(engine)
+if (!(label ==~ /[A-Za-z0-9_-]{1,40}/)) throw new GradleException("Invalid sample name")
+def base = layout.buildDirectory.dir("measure-" + label)
+def sourceJar = providers.gradleProperty("subject")
+def fast = providers.gradleProperty("quick").isPresent()
+def digging = providers.gradleProperty("dig").isPresent()
+def digLag = providers.gradleProperty("digLag").isPresent()
+if (digLag && (!digging || engine != "starship"))
+    throw new GradleException("Use -PdigLag with -Pdig and -Pengine=starship")
+def cargo = providers.gradleProperty("cargo").isPresent()
+def mechanics = providers.gradleProperty("mechanics").isPresent()
+def fixedTicks = providers.gradleProperty("fixedTicks").isPresent()
+def material = providers.gradleProperty("material").isPresent()
+def reverseOrder = providers.gradleProperty("reverseOrder").isPresent()
+if (material && engine != "starship" || !material && reverseOrder)
+    throw new GradleException("Use -Pmaterial with Starship and optionally -PreverseOrder")
+def factoryMods = providers.gradleProperty("factoryMods")
+def factory = factoryMods.isPresent()
+def devices = [
+    'appliedenergistics2-19.2.20.jar': '219cbf2b3e677567d843ddeea568eda75db35dea545b04b7b904c8587c264077',
+    'create-1.21.1-6.0.10.jar': 'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a',
+    'guideme-21.1.22.jar': '108337ff98c706b18ed2fbec077b3337ba72c08f8b46a273534886280e89ef0d',
+    'Mekanism-1.21.1-10.7.19.85.jar': '004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43'
+]
+def mesh = providers.gradleProperty("mesh").getOrElse("none")
+if (!(mesh in ["none", "direct", "bound", "page"]) || mesh != "none" && engine != "starship")
+    throw new GradleException("Use -Pmesh=direct, bound or page with Starship")
+if ([digging, cargo, mechanics, factory, material, fixedTicks, mesh != "none"].count(true) > 1) throw new GradleException("Select one test at a time")
+neoForge {
+    version = '21.1.248'
+    runs {
+        client {
+            client()
+            gameDirectory = base
+            programArguments.addAll('--width', '1280', '--height', '720')
+            systemProperty 'spacebenchmark.engine', engine
+            systemProperty 'spacebenchmark.quick', fast.toString()
+            systemProperty 'spacebenchmark.dig', digging.toString()
+            systemProperty 'spacebenchmark.digLag', digLag.toString()
+            systemProperty 'spacebenchmark.cargo', cargo.toString()
+            systemProperty 'spacebenchmark.mechanics', mechanics.toString()
+            systemProperty 'spacebenchmark.mesh', mesh
+            systemProperty 'spacebenchmark.factory', factory.toString()
+            systemProperty 'spacebenchmark.fixedTicks', fixedTicks.toString()
+            systemProperty 'spacebenchmark.material', material.toString()
+            systemProperty 'spacebenchmark.reverse', reverseOrder.toString()
+            if (mesh != "none" || material) {
+                systemProperty 'starship.profileMeshes', 'true'
+                systemProperty 'starship.disableCabinPatches', (mesh == "page").toString()
+                systemProperty 'starship.bindCabinBuffers', (mesh == "bound").toString()
+            }
+        }
+    }
+    mods { spacebenchmark { sourceSet sourceSets.main } }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 21 }
+tasks.named('runClient') {
+    doFirst {
+        def dir = base.get().asFile
+        def mods = new File(dir, 'mods')
+        if ((factory || material || fixedTicks) && (mods.exists() || new File(dir, 'result.txt').exists()))
+            throw new GradleException("Use a fresh -Psample name for this run")
+        mods.mkdirs()
+        if (engine != 'terrain') {
+            def jar = file(sourceJar.get())
+            if (!jar.isFile() || !jar.name.endsWith('.jar')) throw new GradleException("Missing local subject jar")
+            Files.copy(jar.toPath(), new File(mods, engine + '.jar').toPath(), StandardCopyOption.REPLACE_EXISTING)
+            def sha = MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+            new File(dir, 'subject.txt').text = engine + ' ' + sha + '\n'
+        }
+        def expected = engine == 'terrain' ? [] : [engine + '.jar']
+        if (factory) {
+            def root = file(factoryMods.get())
+            def manifest = []
+            devices.each { name, wanted ->
+                def input = new File(root, name)
+                if (!input.isFile()) throw new GradleException("Missing dependency " + name)
+                def copy = new File(mods, name)
+                Files.copy(input.toPath(), copy.toPath())
+                def found = MessageDigest.getInstance('SHA-256').digest(copy.bytes).encodeHex().toString()
+                if (found != wanted) throw new GradleException("Unexpected fixture JAR " + name)
+                manifest << found + '  ' + name
+                expected << name
+            }
+            new File(dir, 'factory-mods.txt').text = manifest.join('\n') + '\n'
+        }
+        if (mods.listFiles().collect { it.name }.sort() != expected.sort())
+            throw new GradleException("Use a fresh sample directory without extra mods")
+        new File(dir, 'options.txt').text = '''onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+maxFps:260
+enableVsync:false
+tutorialStep:none
+soundCategory_master:0.0
+'''
+        new File(dir, 'result.txt').text = 'RUNNING'
+        new File(dir, 'measurements.txt').text = ''
+    }
+    doLast {
+        if (!new File(base.get().asFile, 'result.txt').text.startsWith('PASS '))
+            throw new GradleException('Benchmark did not finish. Inspect the sample log.')
+    }
+}

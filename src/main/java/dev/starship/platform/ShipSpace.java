@@ -69,7 +69,7 @@ public final class ShipSpace {
         return withinWorld(ship, toBox(bounds));
     }
 
-    private boolean withinWorld(Entity ship, AABB bounds) {
+    public static boolean withinWorld(Entity ship, AABB bounds) {
         var level = ship.level();
         var border = level.getWorldBorder();
         return bounds.minY >= level.getMinBuildHeight() && bounds.maxY < level.getMaxBuildHeight()
@@ -86,7 +86,7 @@ public final class ShipSpace {
         return clear(ship, worldBounds(pose));
     }
 
-    private boolean clear(Entity ship, AABB bounds) {
+    public static boolean clear(Entity ship, AABB bounds) {
         var level = ship.level();
         if (!withinWorld(ship, bounds)) return false;
 
@@ -107,7 +107,7 @@ public final class ShipSpace {
         return empty || !level.getBlockCollisions(ship, bounds).iterator().hasNext();
     }
 
-    /** Shared geometry for the preview and the server's own selection. No target is sent over the network. */
+    /** Resolve the decoration target on the server from the player's view and deck geometry. */
     public Optional<Cell> pick(Player player, float shipYaw, Point feet, Set<Cell> cells, boolean place) {
         Vec3 direction = Vec3.directionFromRotation(player.getXRot(), player.getYRot() - shipYaw);
         Vec3 start = new Vec3(feet.x(), feet.y() + player.getEyeHeight(), feet.z());

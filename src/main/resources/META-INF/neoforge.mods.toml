@@ -2,6 +2,20 @@ modLoader="javafml"
 loaderVersion="[4,)"
 license="MIT"
 
+[[mixins]]
+config="starship.cabin.mixins.json"
+
+[[mixins]]
+config="starship.client.mixins.json"
+
+[[mixins]]
+config="starship.create.mixins.json"
+requiredMods=["create", "flywheel"]
+
+[[mixins]]
+config="starship.seats.mixins.json"
+requiredMods=["create"]
+
 [[mods]]
 modId="starship"
 version="${version}"
