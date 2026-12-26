@@ -72,6 +72,12 @@ class ArchitectureTest {
                         "dev.starship", "dev.starship.command..", "dev.starship.network..").check(mod);
     }
 
+    @Test void exitsAndMiningEffectsDoNotReadTheNetworkRoster() {
+        noClasses().that().haveNameMatching("dev\\.starship\\.cabin\\.(\\w+Deck|CabinDamage|CrewRules)(\\$.*)?")
+                .should().dependOnClassesThat().haveNameMatching("dev\\.starship\\.cabin\\.CrewDelta(\\$.*)?")
+                .check(mod);
+    }
+
     @Test void flightAndInteriorRemainIndependent() {
         noClasses().that().resideInAPackage("dev.starship.core.flight..")
                 .should().dependOnClassesThat().resideInAPackage("dev.starship.core.interior..").check(mod);
