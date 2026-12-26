@@ -105,10 +105,15 @@ if (providers.gradleProperty('serverSmoke').isPresent()) {
     def machines = providers.gradleProperty('serverSmoke').get() == 'machines'
     def workshop = providers.gradleProperty('serverSmoke').get() == 'workshop'
     def crew = providers.gradleProperty('serverSmoke').get() == 'crew'
+    def g1Crew = crew && providers.gradleProperty('g1Crew').isPresent()
     def label = providers.gradleProperty('probeSuffix').getOrElse('')
     if (label && (crew || !(label ==~ /[a-zA-Z0-9_-]{1,40}/)))
         throw new GradleException('Invalid isolated server test suffix')
-    def folder = crew ? 'server-crew' : reversed ? 'server-reverse'
+    // A successful jump parks a real ship at the destination. Reusing that world for
+    // the next run would correctly reject the same jump as an occupied destination.
+    def flightRun = g1Crew ? providers.gradleProperty('g5Crew').getOrElse('') : ''
+    if (flightRun && !(flightRun ==~ /[0-9]{1,19}/)) throw new GradleException('Invalid navigation run id')
+    def folder = flightRun ? "server-crew-g5-${flightRun}" : g1Crew ? 'server-crew-g1' : crew ? 'server-crew' : reversed ? 'server-reverse'
             : profile ? 'server-profile' : machines ? 'server-machines'
             : workshop ? 'server-workshop' : 'server-smoke'
     def probe = layout.buildDirectory.dir(label ? folder + '-' + label : folder)
@@ -119,6 +124,11 @@ if (providers.gradleProperty('serverSmoke').isPresent()) {
         systemProperty 'starship.serverProfile', profile.toString()
         systemProperty 'starship.reverseProfile', reversed.toString()
         systemProperty 'starship.serverCrew', crew.toString()
+        systemProperty 'starship.g1Crew', g1Crew.toString()
+        systemProperty 'starship.g5Crew', (g1Crew && providers.gradleProperty('g5Crew').isPresent()).toString()
+        systemProperty 'starship.crewLight', (g1Crew && providers.gradleProperty('crewLight').isPresent()).toString()
+        systemProperty 'starship.g51Crew', (g1Crew && providers.gradleProperty('g51Crew').isPresent()).toString()
+        systemProperty 'starship.g5Witness', (g1Crew && providers.gradleProperty('g5Witness').isPresent()).toString()
         systemProperty 'starship.serverMachines', machines.toString()
         systemProperty 'starship.serverWorkshop', workshop.toString()
     }

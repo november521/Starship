@@ -4,6 +4,31 @@ def smokeDir = layout.buildDirectory.dir(scenario in ['pool', 'fluids', 'mechani
 if (scenario in ['residents-reload', 'fluids-reload', 'seats-reload', 'cargo-reload', 'hangar-reload', 'freedom-reload', 'unlisted-reload']) smokeDir = layout.buildDirectory.dir("smoke-${scenario.split('-')[0]}")
 if (scenario == 'cargo-reload' && providers.gradleProperty('replay').isPresent())
     smokeDir = layout.buildDirectory.dir('smoke-cargo-replay')
+def g1Crew = scenario in ['pilot', 'mate'] && providers.gradleProperty('g1Crew').isPresent()
+def flightRun = g1Crew ? providers.gradleProperty('g5Crew').getOrElse('') : ''
+if (flightRun && !(flightRun ==~ /[0-9]{1,19}/)) throw new GradleException('Invalid navigation run id')
+if (g1Crew) smokeDir = layout.buildDirectory.dir("smoke-${scenario}-g1")
+if (scenario == 'g51' || scenario ==~ /g51-[a-z0-9-]+/)
+    smokeDir = layout.buildDirectory.dir("smoke-${scenario.replaceFirst(/-reload$/, '')}")
+if (scenario in ['g5', 'g5-gungnir', 'g5-reliability', 'g5-terrain', 'g5-stress', 'g5-timeout', 'g5-iris', 'g5-range', 'g5-range-gungnir'])
+    smokeDir = layout.buildDirectory.dir("smoke-${scenario}")
+if (scenario == 'g5-stress-reload') smokeDir = layout.buildDirectory.dir('smoke-g5-stress')
+if (scenario == 'g5-reload') smokeDir = layout.buildDirectory.dir('smoke-g5')
+def uiTest = scenario in ['g5-ui', 'g5-ui-gungnir', 'g5-ui-small']
+if (uiTest) smokeDir = layout.buildDirectory.dir("smoke-${scenario}")
+if (scenario in ['g1-daylight', 'g1-daylight-iris', 'g1-daylight-diagonal']) smokeDir = layout.buildDirectory.dir("smoke-${scenario}")
+if (scenario == 'g1-daylight-reload') smokeDir = layout.buildDirectory.dir('smoke-g1-daylight')
+if (scenario in ['g1', 'g1-reload']) smokeDir = layout.buildDirectory.dir('smoke-g1')
+if (scenario == 'g1-reload' && providers.gradleProperty('replay').getOrElse('') in ['alpha22', 'alpha23', 'alpha24', 'alpha25'])
+    smokeDir = layout.buildDirectory.dir("smoke-g1-${providers.gradleProperty('replay').get()}")
+if (scenario in ['g1-rain', 'g1-rain-iris', 'g1-transit']) smokeDir = layout.buildDirectory.dir("smoke-${scenario}")
+def weatherGraphics = providers.gradleProperty('weatherGraphics').getOrElse('')
+if (scenario == 'g1-rain' && weatherGraphics in ['fast','fabulous'])
+    smokeDir = layout.buildDirectory.dir("smoke-g1-rain-${weatherGraphics}")
+if (scenario == 'g1-rain-iris' && providers.gradleProperty('sableSmoke').isPresent())
+    smokeDir = layout.buildDirectory.dir('smoke-g1-rain-sable')
+if (scenario ==~ /g1-light(?:-[a-z0-9]+)*/) smokeDir = layout.buildDirectory.dir("smoke-${scenario}")
+if (scenario == 'g1-iris') smokeDir = layout.buildDirectory.dir('smoke-g1-iris')
 if (scenario == 'dock-rejoin') smokeDir = layout.buildDirectory.dir('smoke-dockbay')
 if (scenario == 'machines-reload') smokeDir = layout.buildDirectory.dir('smoke-machines')
 if (scenario == 'reload' && providers.gradleProperty('replay').isPresent())
@@ -14,10 +39,21 @@ neoForge.mods.starship.sourceSet(sourceSets.smoke)
 neoForge.runs.client {
     gameDirectory = smokeDir
     systemProperty 'starship.smoke', 'true'
+    systemProperty 'starship.transitCapture', providers.gradleProperty('transitCapture').isPresent().toString()
+    systemProperty 'starship.sableSmoke', providers.gradleProperty('sableSmoke').isPresent().toString()
+    systemProperty 'starship.weatherGraphics', weatherGraphics
+    systemProperty 'starship.lightAudit', providers.gradleProperty('lightAudit').isPresent().toString()
+    systemProperty 'starship.lightBaseline', providers.gradleProperty('lightBaseline').isPresent().toString()
+    systemProperty 'starship.g1Crew', g1Crew.toString()
+    systemProperty 'starship.flightRun', flightRun
+    systemProperty 'starship.g5Crew', (g1Crew && providers.gradleProperty('g5Crew').isPresent()).toString()
+    systemProperty 'starship.g5Witness', (g1Crew && providers.gradleProperty('g5Witness').isPresent()).toString()
     if (scenario == 'formation') systemProperty 'starship.profileMeshes', 'true'
     systemProperty 'starship.showSmoke', providers.gradleProperty('showSmoke').isPresent().toString()
+    systemProperty 'starship.alpha22', (providers.gradleProperty('replay').getOrElse('') == 'alpha22').toString()
     systemProperty 'starship.retired', (providers.gradleProperty('replay').getOrElse('') == 'retired').toString()
     systemProperty 'starship.g0', providers.gradleProperty('g0').getOrElse('')
+    if (scenario.startsWith('g1-light')) programArguments.addAll('--username', 'G0Pilot')
     if (scenario == 'pilot') programArguments.addAll('--username', 'G0Pilot')
     if (scenario == 'mate') programArguments.addAll('--username', 'G0Mate')
     if (scenario == 'observer') programArguments.addAll('--username', 'G0Observer')
@@ -28,7 +64,7 @@ neoForge.runs.client {
         systemProperty 'starship.skipCover', providers.gradleProperty('skipCover').getOrElse('false')
         systemProperty 'starship.frozenDisplayTick', providers.gradleProperty('displayTick').getOrElse('0')
     }
-    programArguments.addAll('--width', '1280', '--height', '720')
+    programArguments.addAll('--width', scenario == 'g5-ui-small' ? '960' : '1280', '--height', '720')
 }
 tasks.named('runClient') {
     dependsOn 'smokeClasses'
@@ -46,7 +82,10 @@ enableVsync:false
 tutorialStep:none
 soundCategory_master:0.0
 '''
-            if (scenario in ['pool', 'fluids', 'mechanics', 'residents', 'crowd', 'passage', 'cargo', 'spill', 'seats', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'decklab', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
+            if (uiTest) options.append("guiScale:3\nlang:${scenario == 'g5-ui' ? 'en_us' : 'zh_cn'}\n", 'UTF-8')
+            if (scenario == 'g1-rain' && weatherGraphics == 'fast') options.append('graphicsMode:0\nparticles:2\n', 'UTF-8')
+            if (scenario == 'g1-rain' && weatherGraphics == 'fabulous') options.append('graphicsMode:2\n', 'UTF-8')
+            if (scenario in ['g1', 'g1-iris', 'g1-transit', 'pool', 'fluids', 'mechanics', 'residents', 'crowd', 'passage', 'cargo', 'spill', 'seats', 'mining', 'modmining', 'dock', 'dockturn', 'dockbay', 'dock-rejoin', 'hangar', 'freedom', 'unlisted', 'panel', 'decklab', 'walkthrough']) options.append('lang:zh_cn\n', 'UTF-8')
         }
         new File(dir,'result.txt').text = 'RUNNING'
         if (scenario == 'profile') new File(dir, 'timings.txt').text = ''
