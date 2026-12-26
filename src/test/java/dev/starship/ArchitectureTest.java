@@ -55,6 +55,26 @@ class ArchitectureTest {
                         "dev.starship", "dev.starship.network..", "dev.starship.command..").check(mod);
     }
 
+    @Test void deckDefinitionsStayIndependentOfLiveShipsAndGameState() {
+        String definitions = "dev\\.starship\\.cabin\\.(CabinPlan|\\w+Deck|\\w+Skin|\\w+Helm)(\\$.*)?";
+        noClasses().that().haveNameMatching(definitions)
+                .should().dependOnClassesThat().resideInAnyPackage("net.minecraft..", "net.neoforged..")
+                .orShould().dependOnClassesThat().haveNameMatching(
+                        "dev\\.starship\\.cabin\\.(CabinEntity|CabinInput|NavIntent|CabinDelta|BreakDelta|CargoDelta)(\\$.*)?")
+                .check(mod);
+    }
+
+    @Test void genericConsoleControlsDoNotReadWorldOrCrewState() {
+        noClasses().that().resideInAPackage("dev.starship.client.ui..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "net.minecraft.world.level..", "net.minecraft.client.multiplayer..", "net.minecraft.client.player..")
+                .check(mod);
+        noClasses().that().resideInAPackage("dev.starship.client.ui..")
+                .and().doNotHaveFullyQualifiedName("dev.starship.client.ui.HullPlot")
+                .should().dependOnClassesThat().resideInAPackage("dev.starship.cabin..")
+                .check(mod);
+    }
+
     @Test void packagesHaveNoCycles() {
         slices().matching("dev.starship.(*)..").should().beFreeOfCycles().check(mod);
         slices().matching("dev.starship.core.(*)..").should().beFreeOfCycles().check(mod);

@@ -2,6 +2,7 @@ package dev.starship.smoke;
 
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
+import dev.starship.cabin.CabinSaveChecks;
 import dev.starship.cabin.GungnirDeck;
 import dev.starship.client.CabinClient;
 import dev.starship.client.GungnirDraws;
@@ -83,10 +84,11 @@ final class GungnirSmoke {
                 check(server.submit(() -> {
                     var who = server.getPlayerList().getPlayer(uuid);
                     var level = server.overworld();
+                    CabinSaveChecks.verify(level);
                     return level.isRainingAt(here.above(48)) && !level.isRainingAt(here) && !who.isInWaterOrRain();
                 }).join(), "reloaded server shelter");
                 Files.writeString(Path.of("result.txt"), "PASS rejoin unseated on D" + (deck + 1) + " with " + active.blocks().size()
-                        + " blocks, rain shelter client+server, source="
+                        + " blocks, dual hull save fixtures, rain shelter client+server, source="
                         + (legacy ? "alpha22" : current ? tags.get(2) : "alpha23") + " " + id);
                 mc.stop();
             }
