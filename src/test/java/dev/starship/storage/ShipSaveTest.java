@@ -41,6 +41,19 @@ class ShipSaveTest {
                 .keySet().stream().noneMatch(c -> c.y() < 0));
     }
 
+    @Test void bayACollisionPreservesOriginalDecorAndLocksEdits() {
+        var valid = new Cell(1, -12, -10);
+        var railing = new Cell(3, -12, 1);
+        var input = new CompoundTag();
+        save.write(input, Map.of(valid, SHELF, railing, SHELF));
+        var original = input.copy();
+        assertEquals(Map.of(valid, SHELF), save.read(input, GungnirSpec.INSTANCE));
+        assertTrue(save.readOnly());
+        var output = new CompoundTag();
+        save.write(output, Map.of());
+        assertEquals(original, output);
+    }
+
     private static CompoundTag fixture() {
         var tag = new CompoundTag();
         var decor = new CompoundTag();

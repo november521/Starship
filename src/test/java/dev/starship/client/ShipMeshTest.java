@@ -98,6 +98,38 @@ class ShipMeshTest {
         }
     }
 
+    @Test void daylightCabinLightingPreservesGeometryAndLeavesExteriorPassesAlone() throws IOException {
+        var source = daylight();
+        var lit = source.withCabinLighting();
+        assertSame(source.glass(), lit.glass());
+        var cabin = lit.solid().stream().filter(p -> (p.flags() & ShipMesh.INTERIOR) != 0).toList();
+        assertTrue(cabin.stream().anyMatch(p -> (p.flags() & ShipMesh.SEATS) != 0));
+        assertTrue(cabin.stream().anyMatch(p -> (p.flags() & ShipMesh.SEATS) == 0));
+        assertTrue(cabin.stream().noneMatch(p -> (p.flags() & (ShipMesh.HATCH | ShipMesh.STAIR | ShipMesh.EMISSIVE)) != 0));
+        for (var p : source.solid()) {
+            var split = lit.solid().stream().filter(s -> s.vertices() == p.vertices()).toList();
+            assertEquals(triangleCount(p), split.stream().mapToInt(ShipMeshTest::triangleCount).sum());
+            assertArrayEquals(java.util.Arrays.stream(p.indices()).sorted().toArray(),
+                    split.stream().flatMapToInt(s -> java.util.Arrays.stream(s.indices())).sorted().toArray());
+            if ((p.flags() & ShipMesh.SEATS) != 0)
+                assertTrue(split.stream().allMatch(s -> (s.flags() & ShipMesh.INTERIOR) != 0));
+        }
+    }
+
+    @Test void oppositeSidesOfOneMaterialUseDifferentLight() {
+        // Four faces of the same material, including reversed faces and the 1/16 ceiling offset.
+        float[] v = {3.5f, 1, 0, -1, 0, 0,   3.5f, 1, 0, 1, 0, 0,
+                0, 3.0625f, 0, 0, -1, 0,    0, 3.8f, 0, 0, 1, 0};
+        var p = new ShipMesh.Part(0, 255, 255, 255, 255, v,
+                new int[]{0,0,0,0, 6,6,6,6, 12,12,12,12, 18,18,18,18});
+        var lit = new ShipMesh(java.util.List.of(p), java.util.List.of()).withCabinLighting();
+        assertEquals(2, lit.solid().size());
+        for (var part : lit.solid()) {
+            assertArrayEquals((part.flags() & ShipMesh.INTERIOR) != 0
+                    ? new int[]{0,0,0,0, 12,12,12,12} : new int[]{6,6,6,6, 18,18,18,18}, part.indices());
+        }
+    }
+
     private static int triangleCount(ShipMesh.Part part) {
         int count = 0;
         var indices = part.indices();
