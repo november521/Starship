@@ -92,7 +92,7 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
         return state == null ? 0 : Block.getId(state);
     }
 
-    public static int code(Cell c) { return c == null || !CabinPlan.WIRE.contains(c) ? 0 : CabinPlan.WIRE.index(c) + 1; }
+    public static int code(Cell c) { return CabinWire.hint(c); }
 
     @Override public Type<CabinInput> type() { return TYPE; }
 
