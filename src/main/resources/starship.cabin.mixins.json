@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.starship.cabin.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PistonBorder", "PistonPlan", "PistonMotion", "ItemRay", "ItemUse", "FluidBoundary", "FluidContacts",
+    "MiningState", "CargoItems", "CargoExperience", "DeckContacts", "ResidentMotion",
+    "DeckGoal", "DeckNodes", "DeckNavigation", "DeckClipContext", "DeckRays",
+    "ColumnHost", "CabinBorder", "ServerColumns", "RoomTicks", "MachineTicks",
+    "MenuTick", "MenuPackets", "MenuReach", "CabinOpeners", "CabinQueries"
+  ],
+  "injectors": {"defaultRequire": 1}
+}

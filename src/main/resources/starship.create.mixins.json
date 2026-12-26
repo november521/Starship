@@ -1,0 +1,7 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.starship.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["CabinKinetics"]
+}

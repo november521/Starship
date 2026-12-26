@@ -1,7 +1,6 @@
 package dev.starship.ship;
 
 import dev.starship.core.controls.Keys;
-import dev.starship.core.design.DeckPlan;
 import dev.starship.core.design.ShipSpec;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
@@ -211,22 +210,6 @@ public final class ShipEntity extends Entity {
             return;
         }
         simulation.input(player.getId(), keys);
-    }
-
-    /** Client-side hint only. The server independently resolves and validates each Edit. */
-    public Optional<Cell> previewPlacement(Player player) {
-        if (!level().isClientSide || player.getVehicle() != this || isPilot(player)
-                || !player.isCreative() || cruiseStatus() != null) return Optional.empty();
-        var block = Block.byItem(player.getMainHandItem().getItem());
-        if (!spec.palette().contains(BuiltInRegistries.BLOCK.getKey(block).toString())) return Optional.empty();
-        var cells = decorations().keySet();
-        var picked = space.pick(player, getYRot(), cabinPosition(player), cells, true);
-        if (picked.isEmpty() || !spec.accepts(picked.get()) || cells.contains(picked.get())) return Optional.empty();
-        var box = picked.get().bounds(spec.deck().floor());
-        for (var rider : getPassengers()) {
-            if (box.intersects(DeckPlan.playerBox(cabinPosition(rider)))) return Optional.empty();
-        }
-        return picked;
     }
 
     public void edit(ServerPlayer player, boolean place) {

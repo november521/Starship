@@ -11,6 +11,12 @@ public final class ShipAccess {
         return source.hasPermission(LEVEL);
     }
 
+    /** The experiment requires a trusted player for both game modes. The helm remains creative-only. */
+    public static boolean aboard(ServerPlayer player) {
+        return player.isAlive() && player.hasPermissions(LEVEL)
+                && (player.isCreative() || player.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL);
+    }
+
     public static boolean operate(ServerPlayer player) {
         return player.isAlive() && player.isCreative() && player.hasPermissions(LEVEL);
     }

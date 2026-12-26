@@ -6,6 +6,8 @@ plugins {
 apply from: 'gradle/java.gradle'
 evaluationDependsOn(':core')
 evaluationDependsOn(':cruise')
+evaluationDependsOn(':moving-space')
+def space = project(':moving-space').sourceSets.main
 def engine = project(':core').sourceSets.main
 def cruise = project(':cruise').sourceSets.main
 
@@ -29,8 +31,9 @@ dependencies {
     // Ship core in the same mod container in both IDE runs and release builds.
     implementation engine.output
     implementation cruise.output
+    implementation space.output
     testImplementation sourceSets.client.output
-    testImplementation 'com.tngtech.archunit:archunit:1.4.1'
+    testImplementation "com.tngtech.archunit:archunit:${archunit_version}"
 }
 
 neoForge {
@@ -46,6 +49,7 @@ neoForge {
         starship {
             sourceSet engine
             sourceSet cruise
+            sourceSet space
             sourceSet sourceSets.main
             sourceSet sourceSets.client
         }
@@ -64,6 +68,7 @@ jar {
     from('LICENSE') { into 'META-INF' }
     from engine.output
     from cruise.output
+    from space.output
     from sourceSets.client.output
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
@@ -79,12 +84,12 @@ test {
     systemProperty 'starship.version', project.version.toString()
 }
 
-check.dependsOn ':core:check', ':cruise:check', 'smokeClasses'
-tasks.register('checkFlight') {
+def checkFlight = tasks.register('checkFlight') {
     group = 'verification'
-    description = 'Run the complete headless simulation test suite.'
-    dependsOn ':core:test', ':cruise:test'
+    description = 'Check the core, cruise and moving-space modules without starting Minecraft.'
+    dependsOn ':core:check', ':cruise:check', ':moving-space:check'
 }
+check.dependsOn checkFlight, 'smokeClasses'
 tasks.named('wrapper') {
     distributionType = Wrapper.DistributionType.BIN
     distributionSha256Sum = '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f'
@@ -92,4 +97,83 @@ tasks.named('wrapper') {
 
 if (providers.gradleProperty('smoke').isPresent()) {
     apply from: 'gradle/smoke.gradle'
+}
+
+if (providers.gradleProperty('serverSmoke').isPresent()) {
+    def reversed = providers.gradleProperty('serverSmoke').get() == 'reverse'
+    def profile = reversed || providers.gradleProperty('serverSmoke').get() == 'profile'
+    def machines = providers.gradleProperty('serverSmoke').get() == 'machines'
+    def workshop = providers.gradleProperty('serverSmoke').get() == 'workshop'
+    def crew = providers.gradleProperty('serverSmoke').get() == 'crew'
+    def label = providers.gradleProperty('probeSuffix').getOrElse('')
+    if (label && (crew || !(label ==~ /[a-zA-Z0-9_-]{1,40}/)))
+        throw new GradleException('Invalid isolated server test suffix')
+    def folder = crew ? 'server-crew' : reversed ? 'server-reverse'
+            : profile ? 'server-profile' : machines ? 'server-machines'
+            : workshop ? 'server-workshop' : 'server-smoke'
+    def probe = layout.buildDirectory.dir(label ? folder + '-' + label : folder)
+    neoForge.mods.starship.sourceSet(sourceSets.smoke)
+    neoForge.runs.server {
+        gameDirectory = probe
+        systemProperty 'starship.serverSmoke', 'true'
+        systemProperty 'starship.serverProfile', profile.toString()
+        systemProperty 'starship.reverseProfile', reversed.toString()
+        systemProperty 'starship.serverCrew', crew.toString()
+        systemProperty 'starship.serverMachines', machines.toString()
+        systemProperty 'starship.serverWorkshop', workshop.toString()
+    }
+    tasks.named('runServer') {
+        dependsOn 'smokeClasses'
+        doFirst {
+            File dir = probe.get().asFile
+            dir.mkdirs()
+            new File(dir, 'server.properties').text = '''server-ip=127.0.0.1
+server-port=0
+online-mode=true
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","lakes":false,"features":false}
+level-seed=7
+level-name=g0-test-only
+view-distance=10
+simulation-distance=5
+gamemode=creative
+difficulty=peaceful
+generate-structures=false
+enable-query=false
+enable-rcon=false
+'''
+            if (crew) {
+                // Two development identities in a separate throwaway loopback-only world.
+                def identities = ['G0Pilot', 'G0Mate'].collect { name ->
+                    [name: name, uuid: UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes('UTF-8')).toString()]
+                }
+                new File(dir, 'whitelist.json').text = groovy.json.JsonOutput.toJson(identities)
+                new File(dir, 'ops.json').text = groovy.json.JsonOutput.toJson(
+                        identities.collect { it + [level: 2, bypassesPlayerLimit: false] })
+                def port = new ServerSocket(0, 2, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
+                def props = new File(dir, 'server.properties')
+                props.text = props.text.replace('server-port=0', "server-port=$port")
+                        .replace('online-mode=true', 'online-mode=false') +
+                        'max-players=2\nwhite-list=true\nenforce-whitelist=true\nallow-flight=false\n'
+                new File(dir, 'crew.txt').text = 'STARTING'
+                for (String name : ['G0Pilot', 'G0Mate']) new File(dir, name + '.txt').text = ''
+            }
+            // Fail before starting a JVM if this isolated configuration is ever written elsewhere.
+            it.workingDir(dir)
+            def settings = new Properties()
+            new File(dir, 'server.properties').withInputStream { settings.load(it) }
+            if (it.workingDir.canonicalFile != dir.canonicalFile || settings['server-ip'] != '127.0.0.1' ||
+                    settings['level-name'] != 'g0-test-only' || settings['enable-rcon'] != 'false' ||
+                    settings['enable-query'] != 'false' || (crew
+                    ? !(settings['max-players'] == '2' && settings['white-list'] == 'true' &&
+                            settings['enforce-whitelist'] == 'true' && settings['server-port'].toInteger() > 0)
+                    : !(settings['online-mode'] == 'true' && settings['server-port'] == '0')))
+                throw new GradleException('Invalid loopback test configuration')
+            new File(dir, 'result.txt').text = 'RUNNING'
+        }
+        doLast {
+            if (!new File(probe.get().asFile, 'result.txt').text.startsWith('PASS '))
+                throw new GradleException('Dedicated test did not reach completion. See the server log.')
+        }
+    }
 }

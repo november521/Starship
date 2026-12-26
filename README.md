@@ -12,14 +12,44 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 试飞
 
-按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.7.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+[从试验舱到第一次生存远航](docs/g0-to-first-voyage.md)列出了当前能完成的操作、两套舰船系统的区别和后续验收点。
 
-> 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。多人专服与光影兼容性仍待验证。
+按照下方步骤构建，把 `build/libs/starship-0.1.0-alpha.21.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
+
+**Alpha.21 舱内实体**　在允许命令的创造超平坦世界执行 `/starship g0 hangar`。用刷怪蛋放一只猪，在旁边放盔甲架。执行 `/starship g0 orbit` 后观察它们与甲板的相对位置，试着用胡萝卜引导猪绕墙。见[适用范围、原理与验收](docs/g0-15-4-acceptance.md)。本轮仅覆盖 G0 移动空间。
+
+**Alpha.20 容器掉落和机械动力坐垫**　在允许命令的创造世界输入 `/starship g0 hangar` 和 `/starship g0 orbit`。把几组物品放进箱子再打破，观察物品从原位散开。安装机械动力后，可空手右键坐垫，在转弯时开箱，按 Shift 起身。坐着退出游戏，重新登录会站在原舰坐垫上方。见[手测步骤与 Sable 实现对照](docs/g0-15-3-acceptance.md)。
+
+**Alpha.19 舱内交互和创造飞行**　在有 2 级命令权限的创造世界输入 `/starship g0 hangar`。双击空格起飞，按住空格上升，按住 Shift 下降。用 `/starship g0 orbit` 转弯时试一下举盾、副手放置、开箱和挖矿。已修复钠环境中破坏碎片不可见的问题。见[实机验收和清理报告](docs/g0-15-2-acceptance.md)。
+
+**Alpha.18 舱内挖掘**　在 G0 机库放三块石头，按住左键连挖。敲击碎屑来自被敲的一面，挖碎时按方块形状散开，随船转弯并落到甲板上。手持方块时只框选准星命中的目标。见[手测和逐刻对照](docs/g0-15-1-acceptance.md)。
+
+**Alpha.17 甲板行走**　在 G0 机库放一段蓝冰，跑几步松手，转弯时再试一次。也可以用 [2,307 格体验存档](docs/g0-15-acceptance.md)直接试梯子、黏液块、蜂蜜和灵魂沙。见[生成体验地图](verification/installed/README.md#甲板体验地图)、[六轮产线对照](docs/g0-benchmark-factory.md)和[工程复测](verification/README.md)。
+
+**Alpha.16 机库改建**　在转弯时改造长墙和地板、装窗户、点海晶灯，检查漏斗输送时地板是否稳定。固定舰壳共用模型，简单材质替换只上传改动面。见[上舰步骤与局部更新验证](docs/g0-14-acceptance.md)。
+
+**活塞、压力板和水流**　进入 G0 机库，踩压力板点灯，试着用黏性活塞和蜂蜜块运货。也可以在绕行时用水桶给水道注水，观察漂浮的物品，跳进水池上浮。见[验收步骤和 Sable 对照](docs/g0-13-acceptance.md)。
+
+**乘员推挤与物品出舱**　用 Q 把物品扔到舱里的台阶上，拆掉台阶，观察物品落到甲板。再对准敞开的舱口向外扔，物品会离舰。两名船员在狭窄空间里会相互推开。见[手测步骤和实测边界](docs/g0-12-acceptance.md)。
+
+**舱内挖掘**　在 G0 舱内放置矿石和木桶，持铁镐切换生存模式。可以中途松手，再挖掉矿石获得经验和掉落物。见[方块破坏验收与 Sable 对照](docs/g0-11-1-acceptance.md)。
+
+**步行登舰**　在开启命令的超平坦创造世界站稳，朝向空地输入 `/starship g0 dock` 或 `/starship g0 dock_hangar`。走过青色门框，到另一端右键墙上的青色箭头接管驾驶。沿原路可以走出或跳离。见[步行登舰验收](docs/g0-11-acceptance.md)。
+
+**大机库**　在开阔的超平坦创造世界中开启命令，输入 `/starship g0 hangar`。机库内部为 31 × 64 × 8 格。用 `/starship g0 orbit` 让它转弯，走到另一头放置箱子、红石灯和机器。见[大机库验收](docs/g0-10-acceptance.md)和[独立性能对照](docs/g0-benchmark-hangar.md)。
+
+**小型移动舱**　在超平坦创造测试世界里输入 `/starship g0 spawn`，再输入 `/starship g0 orbit`。用 WASD 走动，空格跳，按住 Shift 潜行，Ctrl + W 冲刺。按 V 打开舱内面板。试试橡木门、两段栅栏、床、发射器，或直接摆放其他模组的设备。输入 `/starship g0 help` 查看按键，`/starship g0 leave` 离舱。详见[自由建造试飞与已知边界](docs/g0-9-acceptance.md)和[通用移动空间引擎计划](docs/g0-engine.md)。
+
+> 当前为实验版本。请使用开启命令的创造模式测试世界。命令需要权限等级 2。试验舱已在本机双客户端专服验证。公网、光影与大型整合包仍待验证。
+
+### 白昼号与冈格尼尔级
+
+这两艘舰沿用原来的驾驶席和乘客模式，Shift 用于离舰。下列命令与装修规则适用于它们。
 
 1. 在开阔高空用 `/starship spawn gungnir` 生成全长 120 格的冈格尼尔级，舰体中心在前方 38.5 格、上方 18 格处。建议视距至少 10 个区块。使用 `/starship spawn` 或 `/starship spawn daylight` 生成白昼号，中心在前方 26 格、上方 4 格处。
 2. 输入 `/starship pilot` 进入 64 格内最近一艘星舰的驾驶席。W / S 前进和倒车，A / D 平转，空格上升，X 下降，B 紧急制动。松开后逐渐悬停。X 和 B 可以在按键设置的“星舰”分组修改。
 3. 输入 `/starship cabin` 进入客舱。驾驶员切换到客舱会立即停车。其他乘员可在驾驶员操纵期间留在客舱。用 WASD 沿视线方向行走，空格跳跃。冈格尼尔级的登舰点就在升降台上，站在台上轻按一次 X 下行一层，按一次空格上行一层。
-4. 在创造模式下手持书架，对准装修区的地板或已放好的方块。冈格尼尔级的第一人称视角会用青色角标预览可用格。右键摆放，左键移除。中央通道和固定家具周围留空。物品不会消耗或掉落。
+4. 在创造模式下手持书架，对准装修区的地板或已放好的方块。右键摆放，左键移除。中央通道和固定家具周围留空。物品不会消耗或掉落。
 5. 按 Shift 离舰，留意高度。空舰可使用 `/starship remove` 移除。命令会检查 64 格内最近的一艘星舰。如果该舰可写且无人乘坐，就会删除它及其装饰，操作不可撤销。
 
 支持石头、圆石、石砖、铁块、金块、钻石块、橡木木板、云杉木板、白桦木板、白色 / 黑色 / 灰色混凝土、平滑石英块、书架、海晶灯。它们使用原版模型，数据存放在舰体 NBT 中。暂不模拟光照更新、方块刻、红石或容器。
@@ -27,6 +57,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 [驾驶席](docs/flight/helm.png) · [舱内摆放书架](docs/flight/shelf.png) · [试飞后回到客舱](docs/flight/interior.png) · [桌椅和窗户](docs/flight/booth.png)
 
 ## 高速巡航
+
+现有原型的界面仍叫“巡航”。它通过一次整舰转移完成远航，属于规划中“跃迁”的早期实现。将来巡航会让玩家持续看到沿途地形，见[分段验收](docs/g0-to-first-voyage.md)。
+
 
 驾驶星舰升到开阔处，在舰底下方留出至少 4 格空间。按 **G** 沿舰首方向巡航 4,096 格。按 **B** 在整舰转移前取消，键位可在“星舰”分组修改。巡航速度为每秒 1,024 格，按每秒 20 个游戏刻计算。巡航保持高度与舰体朝向，首次抵达未生成的地形时可能需要额外等待。
 
@@ -69,6 +102,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 | --- | --- |
 | [core](core/src/main/java/dev/starship/core) | 独立 Java 21 核心，定义舰型、飞行、舱内空间、乘员和固定步长模拟 |
 | [cruise](cruise/src/main/java/dev/starship/cruise) | 独立 Java 21 巡航模块，定义推进参数、航程阶段和区块范围，仅引用核心几何类型 |
+| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块。G0 使用它计算脚底位置、支撑、碰撞、视线、按键预测和航线 |
 | [src/main](src/main/java/dev/starship) | NeoForge 注册、实体、世界查询、指令、网络、权限和存档 |
 | [src/client](src/client/java/dev/starship/client) | 按键、模型解析和绘制，独立编译 |
 | [core/src/test](core/src/test/java/dev/starship/core) 与 [src/test](src/test/java/dev/starship) | 规则、存档、网络、架构和交付包检查 |
@@ -79,9 +113,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 ## 已知边界
 
 - 常规飞行用整舰扫过的轴对齐包围盒检查地形。障碍物或区块未加载时可能提前制动。生成和巡航到站时检查附近舰船，常规飞行没有舰船间精确碰撞。暂不支持跨维度航行或高速时与沿途方块交互。
-- 舱内位移与跳跃基于乘客机制。需要命令登舰，不能从外部直接踩上模型，不能站在装饰顶面。白昼号开放一层，冈格尼尔级开放四层。
-- 保留初版的实体 ID、指令、网络字段和版本 1 装修存档。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
-- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。装修变更会同步整张小表。当前没有多人专服、跨版本完整世界迁移、光影兼容或长期性能实测结论。
+- 白昼号与冈格尼尔级的舱内位移与跳跃基于乘客机制。需要命令登舰，不能从外部直接踩上模型，不能站在装饰顶面。白昼号开放一层，冈格尼尔级开放四层。
+- 保留两艘旧舰的实体 ID、指令和版本 1 装修存档。试验舱在 Alpha.21 将网络协议更新为 15，客户端与服务端需要一起升级。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
+- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。装修变更会同步整张小表。两艘旧舰的光影兼容和多人长期负载仍待验证。本轮设备、存档迁移与专服数据只覆盖 G0 试验舱。
 
 ## 构建与验证
 
@@ -99,10 +133,16 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 | 任务 | 用途 |
 | --- | --- |
-| `.\gradlew.bat :core:check :cruise:check` | 测试核心、巡航模块和核心依赖约束，`checkFlight` 可运行两个模块的单元测试 |
+| `.\gradlew.bat -Psmoke -Pg0=motion runClient` | 在新测试世界验证转弯、走跳、镜头、F5 和按键预测 |
+| `.\gradlew.bat -Psmoke -Pg0=course runClient` | 在飞行中放置上半砖、合并台阶、走低通道、上下楼梯 |
+| `.\gradlew.bat -Psmoke -Pg0=workshop runClient` | 从空舱搭建箱子、漏斗和熔炉，检查菜单、加工与休眠恢复 |
+| `.\gradlew.bat checkFlight` | 检查核心、巡航与移动空间三个 Java 模块的测试和依赖边界，无需启动游戏 |
+| `.\gradlew.bat :moving-space:check` | 单独运行移动空间的随动测试、编译与运行时依赖检查、独立 JAR 架构测试 |
 | `.\gradlew.bat build` | 编译全部源集，运行核心与平台测试，检查实际 JAR。模组产物位于 `build/libs` |
 | `.\gradlew.bat runClient` | 启动普通开发客户端 |
 | `.\gradlew.bat -Psmoke runClient` | 在 `build/smoke` 创建独立客户端和新的超平坦世界，发包模拟驾驶及装修，截图并退出。通过时 `result.txt` 以 `PASS` 开头 |
+
+要验证实际安装文件，可按[独立成品验收工程](verification/installed/README.md)运行。它会从隔离的 `mods` 目录加载指定文件，核对路径、摘要、命令和实体，并分别在客户端与专用服务器中检查启动。巨构对照的装载与复核方法见[基准测试工程](benchmarks/README.md)。
 
 Linux 使用 `bash ./gradlew` 替代 `.\gradlew.bat`。测试报告位于各项目的 `build/reports/tests/test/index.html`。自动试飞覆盖生成、登舰、装修、转向、爬升、步行、实体 NBT 保存和读取、巡航制动、受阻到站、长途转移、离舰与移除。仍需单独检查真实键鼠、重进世界和多人连接。
 
