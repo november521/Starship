@@ -3,6 +3,8 @@ package dev.starship.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.starship.ship.ShipEntity;
+import dev.starship.cabin.GungnirDeck;
+import net.minecraft.world.entity.Entity;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
@@ -10,6 +12,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 /** One view of a rigid, level hull. All decisions are in station-local space. */
@@ -18,8 +21,12 @@ final class HullView {
     private static final boolean KEEP_TRIM = Boolean.getBoolean("starship.keepTrim");
     private static final boolean COVER = !REFERENCE && !Boolean.getBoolean("starship.skipCover");
     private static final Integer FROZEN_TICK = Integer.getInteger("starship.frozenDisplayTick");
+    static final boolean MEASURE = Boolean.getBoolean("starship.smoke");
+    interface DrawObserver { void accept(boolean shadow, int room, int submitted, int total); }
+    static DrawObserver observer;
+    private int submitted;
     private final float cycleTick;
-    private final boolean useCover;
+    private final boolean useCover, shadow;
     private final Frustum frustum;
     private final HullSight sight;
     private final int compass;
@@ -28,24 +35,33 @@ final class HullView {
     private final float eyeX, eyeY, eyeZ;
     private final int room;
 
-    HullView(ShipEntity ship, float yaw, float partial) {
+    HullView(Entity ship, float yaw, float partial) {
+        this(ship, yaw, partial, null);
+    }
+
+    HullView(Entity ship, float yaw, float partial, Vec3 hover) {
+        boolean movingSpace = !(ship instanceof ShipEntity);
+        shadow = ShadowPass.active();
         var game = Minecraft.getInstance();
         var camera = game.gameRenderer.getMainCamera().getPosition();
         frustum = game.levelRenderer.getFrustum();
         // The dispatcher lerps xOld, not the network interpolation target.
-        x = Mth.lerp((double) partial, ship.xOld, ship.getX());
-        y = Mth.lerp((double) partial, ship.yOld, ship.getY());
-        z = Mth.lerp((double) partial, ship.zOld, ship.getZ());
+        var origin = GungnirDeck.ORIGIN;
+        double cos = Math.cos(Math.toRadians(yaw)), sin = Math.sin(Math.toRadians(yaw));
+        x = (hover == null ? Mth.lerp((double) partial, ship.xOld, ship.getX()) : hover.x) + (movingSpace ? cos * origin.x() - sin * origin.z() : 0);
+        y = (hover == null ? Mth.lerp((double) partial, ship.yOld, ship.getY()) : hover.y) + (movingSpace ? origin.y() : 0);
+        z = (hover == null ? Mth.lerp((double) partial, ship.zOld, ship.getZ()) : hover.z) + (movingSpace ? sin * origin.x() + cos * origin.z() : 0);
+        if (movingSpace) yaw += 90;
         c = Math.cos(Math.toRadians(yaw));
         s = Math.sin(Math.toRadians(yaw));
         eyeX = (float) ((camera.x - x) * c + (camera.z - z) * s);
         eyeY = (float) (camera.y - y);
         eyeZ = (float) ((camera.z - z) * c - (camera.x - x) * s);
-        useCover = COVER && (Math.abs(eyeX) > 15 || Math.abs(eyeY) > 16 || Math.abs(eyeZ) > 60);
+        useCover = COVER && !shadow && (Math.abs(eyeX) > 15 || Math.abs(eyeY) > 16 || Math.abs(eyeZ) > 60);
         sight = new HullSight(eyeX, eyeY, eyeZ);
         compass = Math.floorMod(Math.round(yaw + 180), 360);
         double dx = ship.getX() - ship.xOld, dy = ship.getY() - ship.yOld, dz = ship.getZ() - ship.zOld;
-        var trip = ship.cruiseStatus();
+        var trip = ship instanceof ShipEntity legacy ? legacy.cruiseStatus() : null;
         speed = trip == null ? (int) Math.round(Math.sqrt(dx*dx + dy*dy + dz*dz) * 20)
                 : trip.ticks() > 0 ? trip.speed() : 0;
         room = compartment(eyeX, eyeY, eyeZ);
@@ -63,7 +79,8 @@ final class HullView {
     }
 
     private boolean visible(HullMesh.Batch b) {
-        if (REFERENCE) return true;
+        // Shadow maps must not use the player's room, eye, frustum, masks or distance tiers.
+        if (shadow || REFERENCE) return true;
         if (!sight.visible(b, room)) return false;
         if (!KEEP_TRIM && b.tier() != 0 && b.distanceSquared(eyeX, eyeY, eyeZ) > (b.tier() == 2 ? 56*56 : 110*110)) {
             return false;
@@ -83,13 +100,15 @@ final class HullView {
     }
 
     boolean decorationVisible(int cellX, double bottom, int cellZ, int covered) {
-        return REFERENCE || (DecorFaces.visible(covered, eyeX - cellX, eyeY - bottom - .5, eyeZ - cellZ - .5)
+        return shadow || REFERENCE || (DecorFaces.visible(covered, eyeX - cellX, eyeY - bottom - .5, eyeZ - cellZ - .5)
                 && sight.decoration(room, cellX, (float) bottom, cellZ)
                 && inFrustum(cellX, cellZ + .5, .5, .5, bottom, bottom + 1));
     }
 
+    boolean shadow() { return shadow; }
+
     static int cabinLight(int light) {
-        return LightTexture.pack(Math.max(13, LightTexture.block(light)), LightTexture.sky(light));
+        return LightTexture.pack(Math.max(13, LightTexture.block(light)), 0);
     }
 
     /** Channels 1..3 are compass digits, 4..6 speed. Glyph 10 signals overflow. */
@@ -105,10 +124,13 @@ final class HullView {
     }
 
     void draw(List<HullMesh.Batch> groups, PoseStack.Pose pose, VertexConsumer out, int light) {
+        if (MEASURE) submitted = 0;
         for (int i = 0; i < groups.size(); i++) {
             var b = groups.get(i);
             if (visible(b)) drawBatch(b, pose, out, light);
         }
+        if (MEASURE && observer != null)
+            observer.accept(shadow, room, submitted, groups.stream().mapToInt(HullMesh.Batch::size).sum());
     }
 
     private void drawBatch(HullMesh.Batch b, PoseStack.Pose pose, VertexConsumer out, int light) {
@@ -139,7 +161,8 @@ final class HullView {
         for (int i = 0, k = 0; i < b.size(); i++, k += 4) {
             if (sector >= 0 && (masks[offset + i] & bit) != 0) continue;
             float a = p[k], e = p[k + 1], f = p[k + 2];
-            if (localX * a + eyeY * e + localZ * f < p[k + 3]) continue;
+            if (!shadow && localX * a + eyeY * e + localZ * f < p[k + 3]) continue;
+            if (MEASURE) submitted++;
             boolean glow = b.lit(i);
             int channel = b.channel(i);
             float shift = channel == 0 ? 0 : digit(channel, compass, speed) * (8f / 1024f);
