@@ -67,7 +67,7 @@ public final class DaylightDeck {
             var at = new Point(x, 0, 10.45);
             if (free.test(at)) return at;
         }
-        for (int i = 0; i < CrewDelta.LIMIT; i++) {
+        for (int i = 0; i < CrewRules.MAX_MEMBERS; i++) {
             var at = new Point(0, 0, 9.5 - i * .75);
             if (free.test(at)) return at;
         }
