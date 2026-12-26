@@ -4,7 +4,6 @@ import dev.starship.core.geometry.Pose;
 import dev.starship.space.cabin.MotionInbox;
 import dev.starship.space.cabin.Walker;
 import java.util.ArrayDeque;
-import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -65,8 +64,8 @@ final class CrewSession {
         deferred.clear();
     }
 
-    CrewDelta.Entry snapshot(UUID pilot) {
+    CrewDelta.Entry snapshot(boolean pilot) {
         return new CrewDelta.Entry(player.getUUID(), session, inputs.acknowledged(),
-                player.getUUID().equals(pilot), yaw, pitch, body.state(), seat == null ? null : seat.link());
+                pilot, yaw, pitch, body.state(), seat == null ? null : seat.link());
     }
 }
