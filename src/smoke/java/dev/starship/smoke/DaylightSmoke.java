@@ -202,8 +202,7 @@ final class DaylightSmoke {
                     KeyMapping.click(mapping(mc, "panel").getKey());
                 }
                 if (age == 52) {
-                    check(mc.screen != null && mc.screen.getTitle().equals(
-                            net.minecraft.network.chat.Component.translatable("starship.g1.daylight.title")), "wrong panel");
+                    DaylightDraws.checkPanel(mc.screen, ship);
                     ClientSmoke.shot(mc, "daylight-guide");
                 }
                 if (age == 55) {
