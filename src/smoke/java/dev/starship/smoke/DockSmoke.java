@@ -229,7 +229,9 @@ final class DockSmoke {
             }
             case 489 -> {
                 o.keyUp.setDown(false);
-                check(onboard && local.z() > -2.3 && entries == 3 && exits == 2, "failed after unblocking " + local);
+                check(onboard && local.z() > -2.3 && entries == 3 && exits == 2,
+                        "failed after unblocking " + local + " cells=" + ship.blocks().size()
+                                + " input=" + p.input.forwardImpulse + " entries=" + entries + " exits=" + exits);
                 done(mc, "wall, walking, helm, crouch, walk-off, jump-off, blocked and reopened hatch");
             }
         }
