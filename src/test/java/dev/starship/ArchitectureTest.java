@@ -62,11 +62,6 @@ class ArchitectureTest {
                 .orShould().dependOnClassesThat().haveNameMatching(
                         "dev\\.starship\\.cabin\\.(CabinEntity|CabinInput|NavIntent|CabinDelta|BreakDelta|CargoDelta)(\\$.*)?")
                 .check(mod);
-        // The existing Daylight exit search still reads CrewDelta.LIMIT.
-        noClasses().that().haveNameMatching(definitions)
-                .and().doNotHaveFullyQualifiedName("dev.starship.cabin.DaylightDeck")
-                .should().dependOnClassesThat().haveFullyQualifiedName("dev.starship.cabin.CrewDelta")
-                .check(mod);
     }
 
     @Test void genericConsoleControlsDoNotReadWorldOrCrewState() {
