@@ -59,7 +59,11 @@ public final class Gangway {
             if (!inside(previous.x() + t * dx, tall, Walker.RADIUS)) return null;
         }
         if (!deck.fits(feet.x(), 0, feet.z(), Walker.RADIUS, tall)) return null;
-        // Convert the displacement to the dry-ground residual used on the next simulated step.
+        return groundedEntry(feet, dx, dz, crouched, sprinting);
+    }
+
+    /** Convert the last world step to residual motion for the next local tick. */
+    public static Walker groundedEntry(Point feet, double dx, double dz, boolean crouched, boolean sprinting) {
         double factor = .546 * Math.min(1, .32 / Math.max(.001, Math.hypot(dx, dz)));
         var at = new Point(feet.x(), 0, feet.z());
         var body = new Walker(at);

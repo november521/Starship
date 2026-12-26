@@ -6,7 +6,8 @@ import java.util.ArrayDeque;
 public final class MotionInbox {
     public static final int CAPACITY = 4;
     private final ArrayDeque<Intent> queue = new ArrayDeque<>(CAPACITY);
-    private int received, consumed, missed = 2;
+    private int received, consumed, missed = 2, keys;
+    public int appliedKeys() { return keys; }
 
     public record Intent(int sequence, int keys, float yaw) {
         public Intent {
@@ -25,7 +26,10 @@ public final class MotionInbox {
 
     public Intent next() {
         var intent = queue.pollFirst();
-        if (intent != null) consumed = intent.sequence;
+        if (intent != null) {
+            consumed = intent.sequence;
+            keys = intent.keys;
+        }
         return intent;
     }
 
@@ -59,7 +63,7 @@ public final class MotionInbox {
 
     public void reset() {
         received = 0;
-        consumed = 0;
+        consumed = keys = 0;
         missed = 2;
         queue.clear();
     }
