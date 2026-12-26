@@ -26,6 +26,7 @@ Thumbs.db
 
 # Local exports and prototypes. Keep reproducible model inputs and the baked mesh.
 /releases/
+/output/
 /*.zip
 /Polaris.obj
 /Polaris.mtl

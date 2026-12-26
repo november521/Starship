@@ -1,10 +1,31 @@
 # 星舰架构与开发约定
 
-**适用范围**　星舰 0.1.0-alpha.21，Minecraft Java 1.21.1，NeoForge 21.1.248，JDK 21。
+**适用范围**　Alpha.34 巡航开发版，Minecraft Java 1.21.1、NeoForge 21.1.248、JDK 21。默认版本属性保留 Alpha.26，开发包使用 [独立构建参数](cruise-visuals.md)。历史 Alpha.21 的 G0 试验记录仍可查阅。
+
+## 先确定操作的是哪种实体
+
+[Starship](../src/main/java/dev/starship/Starship.java) 保留两套实体注册。`/starship g1` 在 `starship:test_cabin` 上运行可行走的真实甲板。`SpacePlan` 的 0–3 号用于 G0 试验舱，4 号为冈格尼尔，5 号为白昼号。`/starship spawn` 则使用 `starship:daylight` 和 `starship:gungnir` 的旧版骑乘实体。请保留这些标识，避免旧存档失效。
+
+### G1 功能入口
+
+| 职责 | 代码位置 | 变更时联查 |
+| --- | --- | --- |
+| 舰型、碰撞和入口 | [CabinPlan](../src/main/java/dev/starship/cabin/CabinPlan.java)、[DockIndex](../src/main/java/dev/starship/cabin/DockIndex.java) | [Flank 资源](gungnir-flank.md)、白昼号舱门、D4 引力井、雨线和同型多舰 |
+| 乘员、座位、输入 | [CabinEntity](../src/main/java/dev/starship/cabin/CabinEntity.java)、[CabinInput](../src/main/java/dev/starship/cabin/CabinInput.java) | 会话、驾驶钥匙、座椅命中、按键顺序、电梯偏移及离舰交接 |
+| 舱内建造和容器 | [CabinInterior](../src/main/java/dev/starship/cabin/CabinInterior.java)、[CabinGrid](../src/main/java/dev/starship/cabin/CabinGrid.java)、[CabinMenus](../src/main/java/dev/starship/cabin/CabinMenus.java) | 活动房间或休眠快照持有机器状态。保留原生库存、菜单校验、预测撤销和读档升级 |
+| 驾驶、巡航、跃迁 | [CabinTravel](../src/main/java/dev/starship/cabin/CabinTravel.java)、[CabinNavigation](../src/main/java/dev/starship/cabin/CabinNavigation.java)、[HighFlight](../src/main/java/dev/starship/cabin/HighFlight.java) | 到站净空、区块票释放、重接与无乘员抵达。高空重接复核菜单，跃迁准备会关菜单 |
+| 视角、地表和投影 | [CabinClient](../src/client/java/dev/starship/client/CabinClient.java)、[FlightGround](../src/client/java/dev/starship/client/FlightGround.java)、[CabinRenderer](../src/client/java/dev/starship/client/CabinRenderer.java) | 角色所属舰、镜头插值、天气、阴影通道及换世界清理 |
+| 页面和控件 | [BridgeScreen](../src/client/java/dev/starship/client/BridgeScreen.java)、[通用 UI](../src/client/java/dev/starship/client/ui) | 小分辨率、双语、返回焦点、标记点编辑和服务端动作校验 |
+
+**位姿与同步**　`pose()` 给出服务器当前物理位置。高空期间 `navigationPose()` 可沿航迹前进，物理舰体保留在已加载区域，目标整舰检查通过后再迁移。显示使用插值位姿。重接时先同步舰体，再调整乘员和镜头。
+
+**协议与存档**　当前移动空间协议为 22。登舰会话 `session`、转移代次 `epoch`、航段 `leg` 与舱室修订号 `revision` 分别校验。`DRIVE` 使用 `sequence` 携带航段。离舰允许同一有效会话跨航段交界处理。`NavMode` 已使用低 4 位全部 16 个取值，位 4 表示自动驾驶。新增设备需要独立状态，避免改动现有枚举顺序、地址映射或旧存档键。
+
+### 共享约定
 
 一艘舰只有一个刚性位姿。服务端负责运动、登舰、舱内碰撞与装修，客户端负责采集输入、插值和绘制。飞行规则只使用推进参数，乘员人数和装饰数量不改变速度。当前独立实现不依赖 Sable、VS 或机械动力。
 
-## 从哪里改起
+## 基础模块、旧舰与共用接入位置
 
 | 要改的功能 | 主要位置 | 改动时一起检查 |
 | --- | --- | --- |
@@ -36,6 +57,7 @@ flowchart TD
     D["client 输入与渲染"] --> B
     D --> C
     B --> C
+    B --> R
     C --> E["platform 世界和权限"]
     C --> F["storage 存档和编码"]
     C --> G["core.simulation 每舰状态"]
@@ -52,11 +74,13 @@ flowchart TD
     F --> J
     J --> K["core.geometry 局部坐标"]
     M["moving-space 移动空间"] --> K
-    A --> R["cabin 试验舱"]
+    A --> R["cabin · G0 试验舱与 G1 舰体"]
     R --> M
     R --> V
     R --> E
     D --> R
+    R --> C
+    R --> J
 ```
 
 - `:core` 是独立 Gradle 子项目。生产代码只依赖 JDK，构建检查编译和运行时依赖。飞行和舱内互不引用，在 `ShipSimulation` 汇合。核心只接受值对象及小范围查询函数，不持有 `Level`、`Player`、注册表、NBT 或渲染对象。
@@ -97,7 +121,7 @@ flowchart TD
 2. [客户端 Mixin](../src/main/resources/starship.client.mixins.json) 处理镜像区块，以及参与试验舱的本地位置发送和步态。仅同时发现 Create 和 Flywheel 时才加载[附加渲染配置](../src/main/resources/starship.create.mixins.json)。舱内动力方块使用 Create 自带的逐块渲染，地面的实例化路径保持原状。
 3. [LegacyRig](../src/main/java/dev/starship/cabin/LegacyRig.java) 只处理 Alpha.8 原有的七格预设。新快照写盘并在后续读取成功后，才清理旧位置。未知方块或无法还原的设备保持原始归档并拒绝启用。测试验收见 [G0.8](g0-8-acceptance.md)。
 
-## 一次操纵如何生效
+## 旧版骑乘实体的一次操纵
 
 1. 客户端发送按键位。状态改变立即发送，非零输入每 4 刻续发一次。服务器不接受客户端指定的舰船、速度、方块 ID 或目标格。
 2. NeoForge 在主线程处理消息，从发送者实际载具取舰，再检查存活、创造模式、权限和角色。乘客装修时才向服务端查询视线。两次编辑至少间隔 3 刻。
@@ -111,9 +135,9 @@ flowchart TD
 
 [碰撞入口](../src/main/java/dev/starship/cabin/mixin/ResidentMotion.java)只在需要舱内方块形状的计算中变换包围盒和位移。地面导航在船内建立节点，控制器收到的是当前帧的世界坐标。投掷物命中返回世界命中点和原方块地址。实体经过原版实体管理器注册以后，其自身的世界位置始终保持在可玩区域。新增兼容先检查这些公共入口，避免注册各个生物的独立更新逻辑。
 
-G0 协议 15 在已有的 `starship:cargo` 相对位置消息中标记普通活动实体，按舰船、转移代数、实体 ID 和 UUID 关联。客户端下载初始位置，之后只校正相对运动。实体的创建、销毁、装备与生命值等仍由原版同步。存档中的 `Residents` 只保存 UUID 与坐标。旧档没有该字段时按空集合处理。限制见[实体验收](g0-15-4-acceptance.md)。
+Alpha.21 的 G0 协议 15 在已有的 `starship:cargo` 相对位置消息中标记普通活动实体，按舰船、转移代数、实体 ID 和 UUID 关联。客户端下载初始位置，之后只校正相对运动。实体的创建、销毁、装备与生命值等仍由原版同步。存档中的 `Residents` 只保存 UUID 与坐标。旧档没有该字段时按空集合处理。限制见[实体验收](g0-15-4-acceptance.md)。
 
-## 坐标、存档与协议
+## 旧版骑乘实体的坐标、存档与协议
 
 **局部坐标**　1 格为 1 米，角度用度。航向 0 时 +Z 指向舰首，+X 指向左舷，+Y 向上。正航向转向世界 −X。玩家位置以脚底为准。装修格 `Cell` 的 X 是中心，Y 和 Z 为下边界，Y 相对第一层地板。坐标变换统一使用 `Pose` 与 `Cell.bounds`。模型烘焙负责 Blender 轴向转换。
 

@@ -16,6 +16,13 @@
 | 存档、协议 | 增加旧版样本、新旧互读或明确拒绝场景的测试，说明升级影响 |
 | 模型、渲染 | 按[模型说明](Daylight/README.md)重新烘焙，附上实机截图并核对舱门、过道与外壳边界 |
 
+## G1 开发入口
+
+- 新的可行走舰船功能从 [CabinEntity](src/main/java/dev/starship/cabin/CabinEntity.java) 和 [CabinPlan](src/main/java/dev/starship/cabin/CabinPlan.java) 查起。旧版 `ShipEntity` 仍负责 `/starship spawn`。两条路径的权限、协议和存档分开维护。
+- 移动空间与巡航模块的生产依赖只允许 JDK 和 `core.geometry`。Minecraft 世界访问留在游戏接入层。跨端接口变动需同时检查客户端命中预测、服务端校验、编解码与 Mixin 清单。
+- 在隔离世界用 `./gradlew -Psmoke -Pg0=g1 runClient` 测试，随后复用该目录执行 `-Pg0=g1-reload`。白昼号对应 `g1-daylight` 与 `g1-daylight-reload`。涉及巡航、光影或联机时，分别参阅[高空实测](docs/cruise-visuals.md)与[人物光照验收](docs/g1-crew-lighting.md)。
+- `output/` 用于本地生成结果。保留独立源工程和校验记录，提交时按[Flank 说明](docs/gungnir-flank.md)配套核对网格、贴图、碰撞和甲板定义。
+
 ## 提交前检查
 
 - 保持 UTF-8 与项目的 `.editorconfig` 约定。新增界面文案时同时更新中英文语言文件。
