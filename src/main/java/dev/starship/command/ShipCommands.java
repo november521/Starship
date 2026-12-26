@@ -32,7 +32,9 @@ public final class ShipCommands {
                 .then(Commands.literal("pilot").executes(ctx -> board(ctx.getSource(), Role.PILOT)))
                 .then(Commands.literal("cabin").executes(ctx -> board(ctx.getSource(), Role.PASSENGER)))
                 .then(CruiseCommands.tree())
+                .then(CruiseCommands.jump())
                 .then(CabinCommands.tree())
+                .then(CabinCommands.starships())
                 .then(Commands.literal("remove").executes(ctx -> remove(ctx.getSource()))));
     }
 

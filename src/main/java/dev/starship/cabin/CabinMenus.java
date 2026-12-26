@@ -32,6 +32,16 @@ public final class CabinMenus {
         return result;
     }
 
+    /** A high-altitude handoff changes only the exterior tracking epoch. Preserve
+     * a still-open menu for exactly that crew member and the same block entity.
+     * Reach, access and block identity are checked again by the normal menu tick. */
+    static void carry(ServerPlayer player, CabinEntity ship) {
+        var owner = (Owner) player;
+        var b = owner.starship$binding();
+        if (b != null && b.ship == ship && b.menu == player.containerMenu && b.epoch + 1 == ship.epoch())
+            owner.starship$bind(new Binding(b.menu, ship, b.cell, b.block, b.machine, ship.epoch()));
+    }
+
     public static boolean valid(AbstractContainerMenu menu, Player viewer, BooleanSupplier original) {
         if (!(viewer instanceof Owner owner) || !(viewer instanceof ServerPlayer player)) return original.getAsBoolean();
         var binding = owner.starship$binding();

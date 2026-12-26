@@ -1,6 +1,5 @@
 package dev.starship.cabin;
 
-import dev.starship.platform.ShipAccess;
 import dev.starship.space.cabin.Deck;
 import java.util.HashMap;
 import java.util.function.Supplier;
@@ -111,8 +110,8 @@ public final class CabinInteraction {
     public static InteractionResult item(Player player, InteractionHand hand, Supplier<InteractionResult> original) {
         var ship = CabinEntity.current(player);
         if (ship == null) return original.get();
-        if (ship.travelling() || player.isPassenger() && !ship.seated(player)
-                || player instanceof ServerPlayer server && (!ShipAccess.aboard(server) || !ship.nearby(server, 2))
+        if (ship.driving(player) || ship.travelling() || player.isPassenger() && !ship.seated(player)
+                || player instanceof ServerPlayer server && (!ship.admits(server) || !ship.nearby(server, 2))
                 || !ship.prepareUse())
             return InteractionResult.FAIL;
         return scoped(ship, player, null, original);
@@ -135,6 +134,11 @@ public final class CabinInteraction {
             return false;
         }
         var room = interior.room();
+        if (room.grid.cabin.plan().starship()
+                && !room.grid.ticking(room.pos(hit.block())) && !room.grid.ticking(room.pos(hit.adjacent()))) {
+            input.reject(player);
+            return false;
+        }
         var target = inRoom(room.grid, hit);
         var hand = input.action() == CabinInput.USE ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         var stack = player.getItemInHand(hand);
