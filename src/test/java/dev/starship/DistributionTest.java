@@ -41,12 +41,17 @@ class DistributionTest {
                     "dev/starship/core/simulation/ShipSimulation.class", "dev/starship/client/ClientEvents.class",
                     "dev/starship/client/ShipRenderer.class", "dev/starship/core/design/daylight.properties",
                     "dev/starship/core/design/GungnirSpec.class", "assets/starship/models/gungnir.bin.gz",
+                    "dev/starship/space/cabin/RoofProfile.class", "dev/starship/client/HullWeather.class",
+                    "dev/starship/cabin/gungnir.skin.gz", "dev/starship/cabin/GungnirDeck.class",
+                    "dev/starship/cabin/GravityWell.class", "dev/starship/client/GravityBeam.class",
+                    "dev/starship/client/ShadowPass.class", "dev/starship/cabin/GungnirUpgrade.class",
                     "dev/starship/core/design/gungnir.properties", "assets/starship/textures/entity/gungnir.png",
                     "dev/starship/client/HullMesh.class", "assets/starship/models/daylight.bin.gz")) {
                 assertNotNull(jar.getJarEntry(path), path);
             }
             jar.stream().map(entry -> entry.getName()).forEach(name -> {
-                assertFalse(name.contains("/smoke/") || name.contains("/ProfileFleet") || name.contains("/MachineBench")
+                assertFalse(name.contains("/smoke/") || name.contains("/GungnirDraws") || name.contains("/WeatherChecks")
+                        || name.contains("/ProfileFleet") || name.contains("/MachineBench")
                         || name.contains("/HangarChecks") || name.contains("/WorkshopChecks") || name.endsWith("Test.class")
                         || name.endsWith(".jar") || name.endsWith(".java")
                         || (name.endsWith(".class") && !name.startsWith("dev/starship/")), name);
