@@ -1,8 +1,8 @@
 # 冈格尼尔级 G1 · 全舰建造与舰桥驾驶
 
-Alpha.26 适用于 Minecraft Java 1.21.1、NeoForge 21.1.248、Java 21。移动空间协议为 18，联机双方都要替换旧 JAR。先备份测试世界，`mods` 中只保留 `starship-0.1.0-alpha.26.jar` 一个星舰版本。无需安装 Sable 或光影。
+**Alpha.34 巡航开发版** 已将驾驶权改为[通用驾驶钥匙](g1-daylight.md)，与白昼号共用。移动空间协议为 22，联机时双方都使用同一开发版。持钥匙就座后，按 R 沿舰艏巡航，按 G 选择航点或确认跃迁。B 在舰内急停，Shift 默认停船离座，详见[远航操作](g5-navigation.md)。下文保留 Alpha.26 发布包的操作差异。
 
-**工作区开发版** 已将驾驶权改为[通用驾驶钥匙](g1-daylight.md)，与白昼号共用。移动空间协议为 22，联机时双方都使用同一开发版。持钥匙就座后，按 R 沿舰艏巡航，按 G 选择航点或确认跃迁。B 在舰内急停，Shift 默认停船离座，详见[远航操作](g5-navigation.md)。下文保留 Alpha.26 发布包的操作差异。
+**旧发布包**　Alpha.26 适用于 Minecraft Java 1.21.1、NeoForge 21.1.248、Java 21。移动空间协议为 18，联机双方都要替换旧 JAR。先备份测试世界，`mods` 中只保留 `starship-0.1.0-alpha.26.jar` 一个星舰版本。无需安装 Sable 或光影。
 
 ## 雨中试飞
 
@@ -68,7 +68,7 @@ Alpha.26 适用于 Minecraft Java 1.21.1、NeoForge 21.1.248、Java 21。移动�
 
 - 网格 `assets/starship/models/gungnir.bin.gz`、图集 `assets/starship/textures/entity/gungnir.png` 和外壳 `dev/starship/cabin/gungnir.skin.gz` 位于 `src/main/resources`，换模时须配套更新。外壳文件头包含压缩网格的 SHA-256。当前 GNR3 有 30,123 面、60,152 个有效三角形，Iris 阴影通道提交全部 29,579 个不透明面。
 - D3 的 BAY A 只支持固定停放。若小艇移走、替换、独立成实体，或平台开始升降，先将 `HullSight.FIXED_TENDER` 设为 `false` 或按每艘舰的实际停靠状态判断，再复核机体与护栏的碰撞。四道门洞裁剪可单独保留。调整舱壁时同步复核站位 61.37、73.10、79.17、83.68 及通孔尺寸。
-- `EngineeringSightTest` 检查双向门洞、门框边缘及小艇上方的视线。`GungnirDeckTest` 分别检查 G1 机库通行、满载主通道和外壳配对。模型交接记录见 [Flank 交接说明](../output/Gungnir-Flank/HANDOFF.md)。
+- `EngineeringSightTest` 检查双向门洞、门框边缘及小艇上方的视线。`GungnirDeckTest` 分别检查 G1 机库通行、满载主通道和外壳配对。模型交接记录见 [Flank 交接说明](gungnir-flank.md)。
 
 ### 操作与复测细节
 

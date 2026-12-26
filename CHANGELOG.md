@@ -1,5 +1,11 @@
 # 变更记录
 
+## 开发中 · Alpha.34 巡航开发包
+
+- 冈格尼尔和白昼号 G1 共用[驾驶钥匙](docs/g1-daylight.md)与[舰桥界面](docs/flight-interface.md)。甲板支持行走、建造、设备与容器操作。冈格尼尔使用 [Flank 模型](docs/gungnir-flank.md)。
+- 支持[定程巡航与同维度跃迁](docs/g5-navigation.md)、[高空 256 m/s 航行](docs/cruise-visuals.md)、[自由离舰](docs/g51b-freefall.md)与[舱内人物采光](docs/g1-crew-lighting.md)。
+- 移动空间协议为 22。旧发行包与开发包的联网协议不同，联机双方请使用同一构建。构建参数见 [README](README.md)。项目默认版本属性维持 Alpha.26。
+
 ## 0.1.0-alpha.26 · 冈格尼尔级登舰与换层
 
 - 舰腹引力井在最后约一格减速，落到 D4 玻璃上后结束漂浮。靠近井心时保留偏心站位。登舰和离舰均保留观察方向。

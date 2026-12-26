@@ -1,8 +1,10 @@
-# 冈格尼尔级接入交接
+# 冈格尼尔级接入交接 · Citadel 历史记录
+
+> 下文保留静态接入的初始检查点。当前版本已使用 [Flank 资源](gungnir-flank.md)，两舰的移动空间入口见 [G1 使用说明](g1-gungnir.md)。
 
 ## 起点
 
-G0 停在 Alpha.21（`14ac151`，运行时 `df7b6cc`），后续按可复现的缺陷修复。保留[验收步骤](g0-15-4-acceptance.md)。[PR #2](https://github.com/november521/Starship/pull/2) 以 [#1](https://github.com/november521/Starship/pull/1) 的分支为基线。合并 #1 后确认 #2 的目标为 main。船模工作从 `codex/gungnir-citadel-integration` 开始，单独审查。
+G0 停在 Alpha.21（`14ac151`，运行时 `df7b6cc`），后续按可复现的缺陷修复。保留[验收步骤](g0-15-4-acceptance.md)。[PR #2](https://github.com/november521/Starship/pull/2) 以 [#1](https://github.com/november521/Starship/pull/1) 的分支为基线。PR #2 实际合入 `codex/g0-moving-space`，与 [#3](https://github.com/november521/Starship/pull/3) 的 G0 基线具有相同的文件树。船模工作从 `codex/gungnir-citadel-integration` 开始，单独审查。
 
 ## 模型输入
 

@@ -6,11 +6,13 @@ A NeoForge mod for Minecraft Java Edition. Pilot Daylight or Gungnir, walk aboar
 
 Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
-[高速巡航](#高速巡航) · [构建与验证](#构建与验证) · [架构设计](docs/architecture.md) · [变更记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
+[双舰驾驶](docs/g1-daylight.md) · [G1 高空巡航](docs/cruise-visuals.md) · [巡航操作](#高速巡航) · [构建与验证](#构建与验证) · [架构设计](docs/architecture.md) · [变更记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md)
 
 ![白昼号在超平坦测试世界中的实机画面](docs/flight/exterior.png)
 
 ## 试飞
+
+从当前源码构建时，客户端与服务端应使用同一份 `0.1.0-alpha.34-cruise.dev` 开发包和移动空间协议 22。`/starship g1 gungnir` 与 `/starship g1 daylight` 用于真实甲板、舰内建造与舰桥驾驶。`/starship spawn` 保留旧舰玩法。参见[两条运行路径](docs/architecture.md)和[冈格尼尔 Flank 资源](docs/gungnir-flank.md)。
 
 **巡航视野**　选择定程巡航，仪表下沿会显示已飞距离的比例。按 **F5** 可从舰外看转向、加速和进场，鼠标始终能自由观察。高空航段会铺开近处云层、海岸和远山，日落和夜间会跟随世界时间变化。详见[巡航画面与实测方法](docs/cruise-visuals.md)。
 
@@ -27,7 +29,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 在当前工作区运行 `.\gradlew.bat '-Pmod_version=0.1.0-alpha.34-cruise.dev' build`，将 `build/libs/starship-0.1.0-alpha.34-cruise.dev.jar` 放进对应 NeoForge 实例的 `mods` 文件夹。项目默认版本号仍保留 Alpha.26，旧发布包不含 G5.1。如果已有旧版，请先将旧 JAR 移出该文件夹，只保留一个版本。客户端与服务端应使用同一版本。无需 Project MACH、Sable、VS、机械动力或单独的资源包。
 
-**Alpha.26 冈格尼尔级移动舰体**　在开阔平地执行 `/starship g1 gungnir`。走入舰腹蓝色光束，减速落在 D4 玻璃上。沿座椅之间的通道找到 LIFT 圆台，跳跃上楼、Shift 下楼，每按一次直接换一层，保持相对站位和视角。上到 D1 后转向前窗，右键左舷 HELM 或右舷 NAV 的椅背即可驾驶。W/S 前后，A/D 转向，空格/X 升降，B 急停，F5 切换视角，Shift 停船离座，V 查看操作。四层均可挖建。舰壳随船遮挡雨雪，窗外保留降水，见[天气测试与光影兼容](docs/g1-weather.md)。另见[登舰、驾驶、建造和验收说明](docs/g1-gungnir.md)。`/starship spawn gungnir` 保留原有骑乘玩法。
+**冈格尼尔级 G1**　在开阔平地执行 `/starship g1 gungnir`。走入舰腹蓝色光束，减速落在 D4 玻璃上。沿座椅之间的通道找到 LIFT 圆台，跳跃上楼、Shift 下楼，每按一次直接换一层，保持相对站位和视角。上到 D1 后转向前窗，携带驾驶钥匙右键左舷 HELM 或右舷 NAV 的椅背即可驾驶。W/S 前后，A/D 转向，空格/X 升降，B 急停，F5 切换视角，Shift 停船离座，V 查看操作。四层均可挖建。舰壳随船遮挡雨雪，窗外保留降水，见[天气测试与光影兼容](docs/g1-weather.md)。另见[登舰、驾驶、建造和验收说明](docs/g1-gungnir.md)。`/starship spawn gungnir` 保留原有骑乘玩法。
+
+### 历史版本与 G0 试验舱
 
 **Alpha.21 舱内实体**　在允许命令的创造超平坦世界执行 `/starship g0 hangar`。用刷怪蛋放一只猪，在旁边放盔甲架。执行 `/starship g0 orbit` 后观察它们与甲板的相对位置，试着用胡萝卜引导猪绕墙。见[适用范围、原理与验收](docs/g0-15-4-acceptance.md)。本轮仅覆盖 G0 移动空间。
 
@@ -101,7 +105,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ![冈格尼尔级游戏内实测](docs/flight/gungnir.png)
 
-全长 120 格。四层甲板通过同一座升降台相连，两侧共 410 个可装修格。D1 舰桥显示实时航向和航速。D2 有星图室、全景餐厅、八个铺位和工坊。D3 配有穿梭艇机库、货舱和反应堆。到 D4 可以透过玻璃地板俯瞰飞过的地形。穿梭艇、炮座和雷达为固定装饰。
+全长 120 格。G1 的四层甲板用 LIFT 圆台换层，共有 [895 个可建造格](docs/g1-gungnir.md)。旧版骑乘舰保留 410 个可装修格。D1 舰桥显示实时航向和航速。D2 有星图室、全景餐厅、八个铺位和工坊。D3 配有穿梭艇机库、货舱和反应堆。到 D4 可以透过玻璃地板俯瞰飞过的地形。穿梭艇、炮座和雷达为固定装饰。
 
 [舰桥](docs/flight/gungnir-bridge.png) · [仪表](docs/flight/gungnir-helm.png) · [星图室](docs/flight/gungnir-chart.png) · [餐厅](docs/flight/gungnir-lounge.png) · [机库](docs/flight/gungnir-hangar.png) · [反应堆](docs/flight/gungnir-reactor.png) · [观景舱](docs/flight/gungnir-glass.png)
 
@@ -119,13 +123,13 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 
 ## 项目架构
 
-每艘星舰采用单个刚性实体。服务端计算位姿、乘员和舱内交互，客户端提交输入并绘制。外壳使用烘焙好的网格，只有玩家摆放的装饰按格保存。飞行性能由舰型的推进参数决定，不随乘员和装饰数量变化。
+每艘星舰采用单个刚性实体。服务端计算位姿、乘员和舱内交互，客户端提交输入并绘制。外壳使用烘焙好的网格。G1 按局部格维护方块，机器、居民与掉落物随舰存档。飞行性能由舰型的推进参数决定，不随乘员和装饰数量变化。
 
 | 目录 | 职责 |
 | --- | --- |
 | [core](core/src/main/java/dev/starship/core) | 独立 Java 21 核心，定义舰型、飞行、舱内空间、乘员和固定步长模拟 |
 | [cruise](cruise/src/main/java/dev/starship/cruise) | 独立 Java 21 巡航模块，定义推进参数、航程阶段和区块范围，仅引用核心几何类型 |
-| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块。G0 使用它计算脚底位置、支撑、碰撞、视线、按键预测和航线 |
+| [moving-space](moving-space/README.md) | 独立 Java 21 移动空间模块。G0 与 G1 使用它计算脚底位置、支撑、碰撞、视线、按键预测和航线 |
 | [src/main](src/main/java/dev/starship) | NeoForge 注册、实体、世界查询、指令、网络、权限和存档 |
 | [src/client](src/client/java/dev/starship/client) | 按键、模型解析和绘制，独立编译 |
 | [core/src/test](core/src/test/java/dev/starship/core) 与 [src/test](src/test/java/dev/starship) | 规则、存档、网络、架构和交付包检查 |
@@ -136,9 +140,9 @@ Minecraft Java 1.21.1 · NeoForge 21.1.248 · JDK 21 · Alpha · [MIT](LICENSE)
 ## 已知边界
 
 - 常规飞行用整舰扫过的轴对齐包围盒检查地形。障碍物或区块未加载时可能提前制动。生成和巡航到站时检查附近舰船，常规飞行没有舰船间精确碰撞。暂不支持跨维度航行或高速时与沿途方块交互。
-- 白昼号与冈格尼尔级的舱内位移与跳跃基于乘客机制。需要命令登舰，不能从外部直接踩上模型，不能站在装饰顶面。白昼号开放一层，冈格尼尔级开放四层。
-- 保留两艘旧舰的实体 ID、指令和版本 1 装修存档。移动空间在 Alpha.23 将网络协议更新为 17，客户端与服务端需要一起升级。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
-- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。装修变更会同步整张小表。G1 已在 Iris 和 BSL 组合中测试舰体投影。其他光影组合和多人长期负载仍待验证。
+- `/starship spawn` 生成的旧舰仍使用乘客机制，需通过命令登舰。`/starship g1` 生成的移动舰可从舰腹引力井或白昼号侧门登舰，支持走跳、舱内建造与设备操作。
+- 保留两艘旧舰的实体 ID、指令和版本 1 装修存档。当前移动空间使用协议 22，客户端与服务端需要一起升级。遇到暂时无法完整读取的数据，会保留舰船的相关原始字段并停用装修和模组移除命令。升级前仍应备份测试世界。
+- 网格在资源加载时解析，冈格尼尔级按机位筛选可见部分，每帧仍会提交顶点。旧舰装修同步整张小表，G1 舱室使用初始快照和增量更新。G1 已在 Iris 和 BSL 组合中测试舰体投影。其他光影组合和多人长期负载仍待验证。
 
 ## 构建与验证
 
@@ -174,7 +178,7 @@ Linux 使用 `bash ./gradlew` 替代 `.\gradlew.bat`。测试报告位于各项�
 
 白昼号提供[建模脚本和 GLB](Daylight/README.md)。[烘焙脚本](tools/bake_daylight.py) 使用 Python 3 标准库把 `Daylight/Daylight.glb` 转为模组内的压缩网格。正常构建直接使用已有资源。改模后从项目根目录执行 `python tools/bake_daylight.py`，再核对外壳、入口、座椅与碰撞尺寸，更新对应的资源测试并运行自动试飞。
 
-冈格尼尔级的 [Blender、GLB、方块蓝图和离线巡览](Gungnir/README.md) 共用一份几何定义。修改后用 `Gungnir/flightmesh.py` 重建游戏网格、贴图、遮挡数据和甲板定义。运行 `./gradlew -Psmoke -PmodelViews=review runClient` 可输出固定机位截图和绘制提交数据。详见[机位对照和测量方法](docs/gungnir-performance.md)。
+冈格尼尔级使用 [Flank 网格、图集和外壳](docs/gungnir-flank.md)，修改前请核对配套资源与源工程版本。[旧版生成工程](Gungnir/README.md)保留供历史对照，直接运行旧脚本可能覆盖当前舰体。运行 `./gradlew -Psmoke -PmodelViews=review runClient` 可输出固定机位截图和绘制提交数据。详见[机位对照和测量方法](docs/gungnir-performance.md)。
 
 ## 开源许可
 
