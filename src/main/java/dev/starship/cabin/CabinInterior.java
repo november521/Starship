@@ -158,7 +158,7 @@ final class CabinInterior {
             close();
             layout.clear();
             layout.configure(msg.plan());
-            surface = new CabinSurface(msg.plan().size);
+            surface = new CabinSurface(msg.plan());
             if (msg.slot() >= 0) mirror = CabinGrid.open(ship, msg.slot(), new CompoundTag());
         } else if (surface == null || layout.plan() != msg.plan() || (mirror == null ? -1 : mirror.address.slot()) != msg.slot()) return false;
         revision = msg.revision();

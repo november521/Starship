@@ -23,7 +23,7 @@ public enum CabinPlan {
 
     static final SpaceSize WIRE = new SpaceSize(69, 64, 22);
 
-    public boolean starship() { return spec != null; }
+    public boolean starship() { return this == GUNGNIR || this == DAYLIGHT; }
 
     /** Flight, navigation and the client chart use the same design and local yaw. */
     public ShipSpec spec() {
@@ -35,6 +35,14 @@ public enum CabinPlan {
         switch (this) {
             case GUNGNIR -> GungnirDeck.install(deck);
             case DAYLIGHT -> DaylightDeck.install(deck);
+            default -> { }
+        }
+    }
+
+    void ceilingLights(Consumer<Cell> place) {
+        switch (this) {
+            case GUNGNIR -> GungnirDeck.ceilingLights(place);
+            case DAYLIGHT -> DaylightDeck.ceilingLights(place);
             default -> { }
         }
     }
