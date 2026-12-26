@@ -724,7 +724,7 @@ public final class CabinEntity extends Entity {
         entityData.set(ADDRESS, slot);
         if (plan() == CabinPlan.GUNGNIR && p.isShiftKeyDown()) m.liftKeys = Walker.SNEAK;
         m.body.surfaces(new CabinFooting(interior, p));
-        crew.attach(m, requestHelm);
+        if (!crew.attach(m, requestHelm)) return false;
         if (placement != Placement.KEEP_LOOK || p.containerMenu != p.inventoryMenu) p.closeContainer();
         publishCrew(true);
         project(m, placement);

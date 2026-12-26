@@ -13,7 +13,7 @@ final class CrewRoster {
     private final CabinEntity ship;
     private final LinkedHashMap<UUID, CrewSession> sessions = new LinkedHashMap<>();
     private final Map<UUID, CrewSession> view = Collections.unmodifiableMap(sessions);
-    private UUID pilot;
+    private CrewSession pilot;
 
     CrewRoster(CabinEntity ship) {
         this.ship = ship;
@@ -37,29 +37,31 @@ final class CrewRoster {
     boolean hasPilot() { return pilot != null; }
 
     boolean isPilot(Player player) {
-        return player.getUUID().equals(pilot) && get(player) != null;
+        return pilot != null && pilot.player == player;
     }
 
     boolean claim(CrewSession session) {
         if (hasPilot() || get(session.player) != session) return false;
-        pilot = session.player.getUUID();
+        pilot = session;
         return true;
     }
 
     void release(CrewSession session) {
-        if (session.player.getUUID().equals(pilot) && get(session.player) == session) pilot = null;
+        if (pilot == session) pilot = null;
     }
 
     void promoteFirst() {
-        if (!hasPilot() && !isEmpty()) pilot = sessions.firstEntry().getKey();
+        if (!hasPilot() && !isEmpty()) pilot = sessions.firstEntry().getValue();
     }
 
     /** Called only after the ship has reserved its room address. */
-    void attach(CrewSession session, boolean requestHelm) {
+    boolean attach(CrewSession session, boolean requestHelm) {
         var id = session.player.getUUID();
-        sessions.put(id, session);
+        // A second player object must never replace a session awaiting normal departure.
+        if (sessions.putIfAbsent(id, session) != null) return false;
         CabinColumns.of(ship.level()).occupants.put(id, ship);
         if (requestHelm) claim(session);
+        return true;
     }
 
     /** Returns whether the pilot left. Flight shutdown and succession are ordered by the ship. */
@@ -67,7 +69,7 @@ final class CrewRoster {
         var id = session.player.getUUID();
         if (!sessions.remove(id, session)) return false;
         CabinColumns.of(ship.level()).occupants.remove(id, ship);
-        if (!id.equals(pilot)) return false;
+        if (pilot != session) return false;
         pilot = null;
         return true;
     }
