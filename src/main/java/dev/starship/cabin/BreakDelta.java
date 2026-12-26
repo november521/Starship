@@ -35,7 +35,7 @@ public record BreakDelta(int ship, UUID owner, int epoch, int breaker, Cell cell
         int epoch = buf.readVarInt(), player = buf.readVarInt(), index = buf.readVarInt() - 1;
         var state = Block.BLOCK_STATE_REGISTRY.byId(buf.readVarInt());
         int stage = buf.readByte();
-        var space = CabinPlan.HANGAR.size;
+        var space = CabinPlan.WIRE;
         if (index < 0 || index >= space.volume() || state == null || state.isAir() || stage < BROKEN || stage > 9)
             throw new DecoderException("Invalid mining effect");
         return new BreakDelta(id, uuid, epoch, player, space.cell(index), state, stage);

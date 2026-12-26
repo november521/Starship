@@ -1,5 +1,6 @@
 package dev.starship.cabin;
 
+import dev.starship.core.controls.Keys;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Cell;
 import dev.starship.core.geometry.Point;
@@ -9,6 +10,7 @@ import dev.starship.space.cabin.Boarding;
 import dev.starship.space.cabin.CellShape;
 import dev.starship.space.cabin.Deck;
 import dev.starship.space.cabin.Gangway;
+import dev.starship.space.cabin.RoofProfile;
 import dev.starship.space.cabin.MotionInbox;
 import dev.starship.space.cabin.Route;
 import dev.starship.space.cabin.Walker;
@@ -34,6 +36,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -52,10 +55,51 @@ public final class CabinEntity extends Entity {
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> ADDRESS =
             SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> WELL_RIDER =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> WELL_DEPTH =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> HATCH_CLOSED =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> NAV_STATE =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> NAV_LEG =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> NAV_RANGE =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> TRACK_X =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> TRACK_Z =
+            SynchedEntityData.defineId(CabinEntity.class, EntityDataSerializers.LONG);
     private static final String SESSION = CrewReturn.SESSION;
     private final CabinInterior interior = new CabinInterior(this);
     private final CabinLayout layout = interior.layout;
+    final RoofProfile.Rotation rainRotation = new RoofProfile.Rotation();
     final CabinTravel flight = new CabinTravel(this);
+    final GravityWell well = new GravityWell();
+    public int wellRider() { return entityData.get(WELL_RIDER); }
+    public Vec3 guideWell(Player player, Vec3 motion) {
+        return GravityWell.guide(this, player, motion);
+    }
+    void wellRider(int id) { entityData.set(WELL_RIDER, id); }
+    public float wellDepth() { return entityData.get(WELL_DEPTH); }
+    void wellDepth(float depth) { entityData.set(WELL_DEPTH, depth); }
+    public boolean hatchOpen() {
+        return plan() == CabinPlan.DAYLIGHT && !entityData.get(HATCH_CLOSED);
+    }
+
+    boolean thresholdOccupied() {
+        if (plan() != CabinPlan.DAYLIGHT || !hatchOpen()) return false;
+        for (var m : crew.values()) if (DaylightDeck.atThreshold(m.body.feet())) return true;
+        return false;
+    }
+
+    @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (key == HATCH_CLOSED && plan() == CabinPlan.DAYLIGHT)
+            DaylightDeck.hatch(layout.deck, hatchOpen());
+    }
+
     final DeckResidents residents = new DeckResidents(this);
     final LooseCargo drops = new LooseCargo(this);
     public final CargoView cargo = new CargoView();
@@ -74,10 +118,23 @@ public final class CabinEntity extends Entity {
         return CabinInteraction.inRoom(grid, hit);
     }
 
-    public boolean helm(net.minecraft.core.BlockPos pos) {
-        var grid = interior.grid();
-        return grid != null && plan().atHelm(grid.cell(pos));
+    /** Structural faces may back a placement but are never mining or pick-block targets. */
+    public boolean supportsPlacement(Deck.Hit hit) {
+        var c = hit.block();
+        var to = hit.adjacent();
+        if (!plan().starship()) return !plan().size.contains(c);
+        return helm(hit) || to != null && !plan().editable(c.x(), c.y(), c.z())
+                && plan().editable(to.x(), to.y(), to.z());
     }
+
+    public boolean helm(Deck.Hit hit) {
+        return hit != null && (plan().starship() ? plan().chair(hit) != null : plan().atHelm(hit.block()));
+    }
+
+    public boolean driving(Player player) { return plan().starship() && isPilot(player); }
+
+    /** The world yaw of the nose, independent of the player's free look. */
+    public float bow() { return Mth.wrapDegrees(heading() + (plan() == CabinPlan.GUNGNIR ? GungnirHelm.BOW : 0)); }
 
     public net.minecraft.core.BlockPos storage(Cell c) {
         var grid = interior.grid();
@@ -108,11 +165,13 @@ public final class CabinEntity extends Entity {
         final MotionInbox inputs = new MotionInbox();
         int session;
         CabinSeat seat;
+        BridgeChair chair;
         float yaw, pitch;
-        int lastClick = -10;
+        int lastClick = -10, lastLaunch = -10, lastBook = -10;
         CabinInput passed;
         CrewDelta.Entry sent;
-        boolean stepped;
+        boolean stepped, controlling;
+        int liftKeys;
         Pose departure;
         final ArrayDeque<Click> deferred = new ArrayDeque<>(MotionInbox.CAPACITY);
 
@@ -135,7 +194,10 @@ public final class CabinEntity extends Entity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
-        data.define(HEADING, 0f).define(EPOCH, 0).define(ADDRESS, -1);
+        data.define(HEADING, 0f).define(EPOCH, 0).define(ADDRESS, -1)
+                .define(WELL_RIDER, -1).define(WELL_DEPTH, 0f).define(HATCH_CLOSED, false)
+                .define(NAV_STATE, 0).define(NAV_LEG, 0).define(NAV_RANGE, 0)
+                .define(TRACK_X, 0L).define(TRACK_Z, 0L);
     }
 
     @Override public void sendPairingData(ServerPlayer player, Consumer<CustomPacketPayload> builder) {
@@ -150,6 +212,10 @@ public final class CabinEntity extends Entity {
         int previous = revision();
         if (!interior.accept(delta)) return;
         if (delta.reset()) {
+            // Vanilla spawns at the packet position before applying yaw. A frame can render
+            // before the first client tick, so the hull and its light probes need that yaw at both ends.
+            if (tickCount == 0 && plan().starship()) yRotO = heading();
+            if (plan() == CabinPlan.DAYLIGHT) DaylightDeck.hatch(layout.deck, hatchOpen());
             damage.clear();
             CabinColumns.of(level()).docks.update(this);
         } else damage.changed(blocks());
@@ -204,7 +270,11 @@ public final class CabinEntity extends Entity {
         return level().isClientSide ? view.pilot(player) : contains(player) && player.getUUID().equals(pilot);
     }
 
-    public int session(Player p) { return view.session(p); }
+    public int session(Player p) {
+        if (level().isClientSide) return view.session(p);
+        var m = crew.get(p.getUUID());
+        return m == null || m.player != p ? 0 : m.session;
+    }
 
     public int latestInput(Player player) { return view.latest(player); }
 
@@ -236,6 +306,143 @@ public final class CabinEntity extends Entity {
     public Pose pose() { return new Pose(getX(), getY(), getZ(), heading()); }
     // Network metadata can arrive between client ticks. Latch yaw together with the position.
     public float heading() { return level().isClientSide ? getYRot() : entityData.get(HEADING); }
+    /** The authoritative X/Z along the high route. The local physics frame stays in
+     * loaded chunks until the destination has passed a real whole-hull inspection. */
+    public Pose navigationPose() {
+        return navigation().overflight() ? new Pose(Double.longBitsToDouble(entityData.get(TRACK_X)), getY(),
+                Double.longBitsToDouble(entityData.get(TRACK_Z)), heading()) : pose();
+    }
+    void track(Pose at) {
+        entityData.set(TRACK_X, Double.doubleToLongBits(at.x()));
+        entityData.set(TRACK_Z, Double.doubleToLongBits(at.z()));
+    }
+    public double cruiseAltitude() { return Math.ceil(level().getMaxBuildHeight() + 4 - plan().hull.minY()); }
+    public boolean highReady() {
+        return plan().starship() && getY() >= cruiseAltitude() - 1e-6 && dev.starship.platform.FlightSurvey.supported(level());
+    }
+
+    private final java.util.ArrayDeque<GroundPacket> survey = new java.util.ArrayDeque<>();
+    public GroundPacket pollSurface() { return survey.pollFirst(); }
+    void receive(GroundPacket packet) {
+        if (survey.size() < 384) survey.addLast(packet);
+    }
+    void sendSurface(dev.starship.cruise.SurfaceTile tile) {
+        var packet = new GroundPacket(getId(), getUUID(), leg(), tile);
+        for (var m : crew.values()) PacketDistributor.sendToPlayer(m.player, packet);
+    }
+    public int leg() { return entityData.get(NAV_LEG); }
+    public NavMode navigation() { return NavMode.of(entityData.get(NAV_STATE) & 15); }
+    public boolean automatic() { return (entityData.get(NAV_STATE) & 16) != 0; }
+    /** Tenths of a block/s in cruise, countdown ticks in jump. */
+    public int navigationValue() { return entityData.get(NAV_STATE) >>> 5; }
+    public int navigationRange() { return entityData.get(NAV_RANGE); }
+    void newLeg() { entityData.set(NAV_LEG, leg() + 1); }
+
+    void navigationState(NavMode mode, boolean automatic, int value, int left) {
+        entityData.set(NAV_STATE, mode.ordinal() | (automatic ? 16 : 0) | (value << 5));
+        if (mode == NavMode.MANUAL || tickCount % 4 == 0 || navigationRange() == 0)
+            entityData.set(NAV_RANGE, left);
+    }
+
+    private List<Waypoint> pilotBook = List.of();
+    public List<Waypoint> pilotBook() { return pilotBook; }
+    void pilotBook(List<Waypoint> entries) { pilotBook = entries; }
+
+    void navigationHint(ServerPlayer player, String message) {
+        player.displayClientMessage(Component.translatable("starship.nav." + message), true);
+    }
+
+    void navigationHint(String message) {
+        for (var m : crew.values()) navigationHint(m.player, message);
+    }
+
+    boolean authorizedCaptain(UUID id) {
+        var member = crew.get(id);
+        return member != null && valid(member) && canPilot(member.player)
+                && (member.chair != null && id.equals(pilot) || flight.navigation.autopilot(id));
+    }
+
+    void prepareJump() {
+        for (var m : crew.values()) {
+            m.dig.cancel(this);
+            for (var click : m.deferred) click.input().reject(m.player);
+            m.deferred.clear();
+            m.passed = null;
+            if (m.player.containerMenu != m.player.inventoryMenu) m.player.closeContainer();
+        }
+    }
+
+    public boolean navigate(ServerPlayer player, NavIntent intent) {
+        if (!plan().starship() || !contains(player) || isRemoved() || intent.entity() != getId()
+                || !intent.ship().equals(getUUID())) return false;
+        var m = crew.get(player.getUUID());
+        if (m.session != intent.session() || !valid(m) || m.departure != null) return false;
+        // Arrival can change the leg between a panel click and its receipt.
+        // Release the same crew session at its current authoritative exit.
+        if (intent.action() == NavIntent.Action.DISEMBARK) {
+            disembark(m);
+            return true;
+        }
+        if (intent.epoch() != epoch() || intent.leg() != leg()) return false;
+        var navigation = flight.navigation;
+        switch (intent.action()) {
+            case VIEW, READY -> {
+                navigation.report(player, intent);
+                return true;
+            }
+            case STOP -> {
+                if (navigation.active()) return navigation.abort("cancelled");
+                if (isPilot(player)) return flight.stop();
+                return false;
+            }
+            default -> { }
+        }
+        if (!canPilot(player) || !isPilot(player) || m.chair == null) {
+            navigationHint(player, "seat");
+            return false;
+        }
+        if (intent.action() == NavIntent.Action.HOLD) return navigation.prepareToPlan();
+        if (intent.action() == NavIntent.Action.CRUISE || intent.action() == NavIntent.Action.JUMP) {
+            if (player.containerMenu != player.inventoryMenu || tickCount - m.lastLaunch < 4) return false;
+            m.lastLaunch = tickCount;
+            return navigation.start(player, intent, crew.keySet());
+        }
+        if (tickCount - m.lastBook < 2 || navigation.jumping()) return false;
+        m.lastBook = tickCount - (intent.action() == NavIntent.Action.BOOK ? 1 : 0);
+        var points = Waypoint.read(player);
+        boolean changed = false;
+        try {
+            switch (intent.action()) {
+                case SAVE -> {
+                    if (points.size() >= Waypoint.CAPACITY) {
+                        navigationHint(player, "book_full");
+                        return false;
+                    }
+                    points.addFirst(Waypoint.here(player, intent.name(), navigationPose()));
+                    changed = true;
+                }
+                case RENAME, DELETE -> {
+                    for (int i = 0; i < points.size(); i++) {
+                        var point = points.get(i);
+                        if (!point.id().equals(intent.mark())) continue;
+                        if (intent.action() == NavIntent.Action.RENAME) points.set(i, point.rename(intent.name()));
+                        else points.remove(i);
+                        changed = true;
+                        break;
+                    }
+                }
+                case BOOK -> { }
+                default -> { return false; }
+            }
+        } catch (IllegalArgumentException invalid) {
+            navigationHint(player, "invalid_name");
+            return false;
+        }
+        if (changed) Waypoint.save(player, points);
+        NavIntent.book(player, this, m.session, points);
+        return true;
+    }
+
     public int epoch() { return entityData.get(EPOCH); }
     public int revision() { return interior.revision(); }
     public Map<Cell, BlockState> blocks() { return layout.view; }
@@ -260,7 +467,7 @@ public final class CabinEntity extends Entity {
     public boolean hasFluids() { return layout.hasFluids(); }
 
     public boolean prepareDock(ServerPlayer issuer, CabinPlan type) {
-        if (type.opening == null || !ShipAccess.operate(issuer) || issuer.level() != level() || !prepare(false, type))
+        if (!type.exterior() || !ShipAccess.operate(issuer) || issuer.level() != level() || !prepare(false, type))
             return false;
         owner = issuer.getUUID();
         return true;
@@ -284,7 +491,7 @@ public final class CabinEntity extends Entity {
         setPos(next.x(), next.y(), next.z());
         setYRot(Mth.wrapDegrees((float) next.yaw()));
         entityData.set(HEADING, getYRot());
-        if (!level().isClientSide || plan().opening != null) CabinColumns.of(level()).docks.update(this);
+        if (!level().isClientSide || plan().exterior()) CabinColumns.of(level()).docks.update(this);
     }
 
     @Override public void lerpTo(double x, double y, double z, float yaw, float pitch, int steps) {
@@ -293,6 +500,7 @@ public final class CabinEntity extends Entity {
             setPos(target);
             setOldPosAndRot();
             target = null;
+            if (plan().exterior()) CabinColumns.of(level()).docks.update(this);
         }
     }
 
@@ -316,6 +524,7 @@ public final class CabinEntity extends Entity {
         data.putInt("Transfers", epoch());
         data.putBoolean("Fixed", fixed);
         if (owner != null) data.putUUID("DockOwner", owner);
+        if (plan() == CabinPlan.GUNGNIR) data.putBoolean("D4Origin", true);
         interior.save(data);
         data.put("Loose", drops.save());
         if (residents.occupied()) data.put("Residents", residents.save());
@@ -326,6 +535,10 @@ public final class CabinEntity extends Entity {
         fixed = data.getBoolean("Fixed");
         owner = data.hasUUID("DockOwner") ? data.getUUID("DockOwner") : null;
         entityData.set(HEADING, getYRot());
+        if (data.getInt("SpacePlan") == CabinPlan.GUNGNIR.id && !data.getBoolean("D4Origin")) {
+            data = GungnirUpgrade.upgrade(data);
+            setPos(getX(), getY() - GungnirDeck.D3, getZ());
+        }
         interior.load(data);
         drops.load(data.getCompound("Loose"), plan().size);
         residents.load(data.getCompound("Residents"));
@@ -360,10 +573,16 @@ public final class CabinEntity extends Entity {
             if (!full && entry.equals(m.sent)) continue;
             if (m.sent == null || m.sent.pilot() != entry.pilot() || !m.sent.state().feet().equals(entry.state().feet())
                     || m.sent.yaw() != m.yaw || m.sent.pitch() != m.pitch) {
-                var saved = encode(entry.state().feet());
+                // Login always returns a bridge pilot to the free aisle, never inside the cushion.
+                var saved = encode(m.chair == null ? entry.state().feet() : m.chair.aisle());
                 saved.putUUID("ship", getUUID());
+                if (plan() == CabinPlan.DAYLIGHT) saved.putBoolean("Daylight", true);
+                if (plan() == CabinPlan.GUNGNIR) {
+                    saved.putBoolean("Gungnir", true);
+                    saved.putBoolean("D4Origin", true);
+                }
                 saved.putString("Dimension", level().dimension().location().toString());
-                saved.putBoolean("Pilot", entry.pilot());
+                saved.putBoolean("Pilot", m.chair == null && entry.pilot());
                 saved.putFloat("Yaw", m.yaw);
                 saved.putFloat("Pitch", m.pitch);
                 m.player.getPersistentData().put(SESSION, saved);
@@ -397,54 +616,155 @@ public final class CabinEntity extends Entity {
         if (player.onGround() != grounded) player.setOnGround(grounded);
     }
 
+    boolean admits(ServerPlayer player) {
+        return plan().starship() ? ShipAccess.passenger(player) : ShipAccess.aboard(player);
+    }
+
     public boolean board(ServerPlayer player) { return board(player, null); }
 
     boolean board(ServerPlayer p, Point saved) {
-        if (!ShipAccess.aboard(p) || p.level() != level() || p.isPassenger() || current(p) != null
+        if (plan().starship() && saved == null) return false;
+        if (!admits(p) || p.level() != level() || p.isPassenger() || current(p) != null
                 || crew.size() >= CrewDelta.LIMIT || flight.transferring() || distanceToSqr(p) > 64 * 64 || isRemoved()) return false;
         if (!interior.ready() && !interior.connect()) {
             p.displayClientMessage(Component.translatable("starship.read_only"), false);
             return false;
         }
-        var entry = Boarding.find(layout.deck, saved,
-                box -> crew.values().stream().anyMatch(m -> m.body.bounds().intersects(box)));
+        Walker entry;
+        if (plan().starship()) {
+            if (plan() == CabinPlan.DAYLIGHT) {
+                saved = DaylightDeck.contact(saved, hatchOpen());
+                if (saved == null || !freePad(saved)) saved = DaylightDeck.bridgeExit(new Point(0, 0, 10.45), this::freePad);
+            } else {
+                saved = GungnirDeck.contact(saved);
+                if (saved == null) return false;
+                if (GungnirDeck.room(saved) == 0) saved = GungnirDeck.bridgeExit(saved, this::freePad);
+            }
+            if (!layout.deck.fits(saved)) return false;
+            entry = new Walker(saved);
+            entry.step(layout.deck, 0, 0);
+            if (crew.values().stream().anyMatch(m -> m.body.bounds().intersects(entry.bounds()))) return false;
+        } else {
+            entry = Boarding.find(layout.deck, saved,
+                    box -> crew.values().stream().anyMatch(m -> m.body.bounds().intersects(box)));
+        }
         if (entry == null) return false;
-        if (pilot == null && plan().opening == null) pilot = p.getUUID();
+        if (pilot == null && !plan().exterior()) pilot = p.getUUID();
         Member m = new Member(p, entry);
         if (saved != null) {
             var stored = p.getPersistentData().getCompound(SESSION);
-            if (pilot == null && ShipAccess.operate(p) && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) pilot = p.getUUID();
+            if (!plan().starship() && pilot == null && ShipAccess.operate(p) && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) pilot = p.getUUID();
             float yaw = stored.getFloat("Yaw"), pitch = stored.getFloat("Pitch");
             if (Float.isFinite(yaw)) m.yaw = Mth.wrapDegrees(yaw);
             if (Math.abs(pitch) <= 90) m.pitch = pitch;
         }
-        return attach(m);
+        return attach(m, Placement.RELOCATE);
+    }
+
+    boolean freePad(Point at) { return freePad(at, false); }
+
+    private boolean freePad(Point at, boolean requireSupport) {
+        var body = new Walker(at);
+        if (!body.fits(layout.deck) || requireSupport && !body.onSupport(layout.deck)) return false;
+        var box = body.bounds();
+        for (var member : crew.values()) if (member.body.bounds().intersects(box)) return false;
+        return true;
+    }
+
+    boolean joinAt(ServerPlayer p, Point at) { return joinAt(p, at, null); }
+
+    boolean joinAt(ServerPlayer p, Point at, Point previous) {
+        if (!plan().starship() || crew.size() >= CrewDelta.LIMIT || travelling() || navigation().overflight() || isRemoved()
+                || !admits(p) || current(p) != null || p.level() != level() || p.isPassenger()
+                || (plan() == CabinPlan.GUNGNIR ? !GungnirDeck.inside(at) : DaylightDeck.contact(at, hatchOpen()) == null)
+                || !freePad(at) || !interior.ready() && !interior.connect()) return false;
+        Walker body;
+        if (previous != null && p.onGround() && at.y() == 0 && DaylightDeck.atThreshold(at)
+                && Math.hypot(at.x() - previous.x(), at.z() - previous.z()) <= 1.2) {
+            body = Gangway.groundedEntry(at, at.x() - previous.x(), at.z() - previous.z(), p.isCrouching(), p.isSprinting());
+        } else {
+            body = new Walker(at);
+            body.step(layout.deck, 0, 0);
+        }
+        var m = new Member(p, body);
+        m.yaw = Mth.wrapDegrees(p.getYRot() - heading());
+        m.pitch = p.getXRot();
+        if (!attach(m, Placement.KEEP_LOOK)) return false;
+        if (p.getAbilities().flying) {
+            p.getAbilities().flying = false;
+            p.onUpdateAbilities();
+        }
+        p.displayClientMessage(plan() == CabinPlan.DAYLIGHT ? Component.translatable("starship.g1.daylight.enter")
+                : Component.translatable("starship.g1.enter", GungnirDeck.room(at) + 1), true);
+        return true;
+    }
+
+    private void disembark(Member m) {
+        var at = m.body.feet();
+        if (plan() == CabinPlan.GUNGNIR) {
+            well.release(m.player);
+            // Stay at the exact point of contact when stepping through the glass.
+            ShipDescent.drop(this, m.player, GungnirDeck.exit(at) ? at : GungnirDeck.WELL);
+        } else {
+            ShipDescent.drop(this, m.player, DaylightDeck.dropPoint());
+        }
+    }
+
+    /** Consume the edge of the actual ordered input, never repeat on packet delay or key hold. */
+    private boolean lift(Member m, Point before, boolean grounded) {
+        int keys = m.inputs.appliedKeys() & (Walker.JUMP | Walker.SNEAK);
+        int pressed = keys & ~m.liftKeys;
+        m.liftKeys = keys;
+        if (!grounded || pressed == 0 || keys == (Walker.JUMP | Walker.SNEAK)) return false;
+        if (pressed == Walker.SNEAK && GungnirDeck.exit(before)) {
+            disembark(m);
+            return true;
+        }
+        if (travelling()) return false;
+        int deck = GungnirDeck.lift(before);
+        if (deck < 0) return false;
+        int next = deck + (pressed == Walker.JUMP ? -1 : 1);
+        if (next == 4) m.player.displayClientMessage(Component.translatable("starship.g1.return"), true);
+        if (next < 0 || next == 4) return false;
+        var at = GungnirDeck.landing(before, deck, next, pos -> freePad(pos, true));
+        if (at == null) {
+            m.player.displayClientMessage(Component.translatable("starship.g1.blocked"), true);
+            return false;
+        }
+        m.dig.cancel(this);
+        // Closing an already closed menu can re-grab the mouse and reset key mappings.
+        if (m.player.containerMenu != m.player.inventoryMenu) m.player.closeContainer();
+        m.body.restore(new Walker.State(at, 0, 0, 0, true, false, false, 0));
+        project(m, Placement.DECK);
+        m.player.displayClientMessage(Component.translatable("starship.g1.floor", next + 1), true);
+        return true;
     }
 
     boolean cross(ServerPlayer p, Point previous, Point at) {
         if (plan().opening == null || crew.size() >= CrewDelta.LIMIT || travelling() || isRemoved()
-                || !ShipAccess.aboard(p) || current(p) != null || p.level() != level() || p.isPassenger()) return false;
+                || !admits(p) || current(p) != null || p.level() != level() || p.isPassenger()) return false;
         var body = plan().opening.enter(layout.deck, previous, at, p.isCrouching(), p.isSprinting());
         if (body == null || crew.values().stream().anyMatch(m -> m.body.bounds().intersects(body.bounds()))) return false;
         if (!interior.ready() && (!interior.connect() || !body.fits(layout.deck))) return false;
         var member = new Member(p, body);
         member.yaw = Mth.wrapDegrees(p.getYRot() - heading());
         member.pitch = p.getXRot();
-        return attach(member);
+        return attach(member, Placement.RELOCATE);
     }
 
-    private boolean attach(Member m) {
+    private boolean attach(Member m, Placement placement) {
         var p = m.player;
         // Reserve an address, not a column. Flying in an empty hangar still needs zero chunks.
         int slot = RoomIndex.get(p.serverLevel()).allocate(getUUID());
         if (slot < 0) return false;
         entityData.set(ADDRESS, slot);
+        if (plan() == CabinPlan.GUNGNIR && p.isShiftKeyDown()) m.liftKeys = Walker.SNEAK;
         m.body.surfaces(new CabinFooting(interior, p));
         crew.put(p.getUUID(), m);
         CabinColumns.of(level()).occupants.put(p.getUUID(), this);
-        p.closeContainer();
+        if (placement != Placement.KEEP_LOOK || p.containerMenu != p.inventoryMenu) p.closeContainer();
         publishCrew(true);
-        project(m, true);
+        project(m, placement);
         return true;
     }
 
@@ -458,7 +778,7 @@ public final class CabinEntity extends Entity {
         CabinColumns.of(level()).occupants.remove(p.getUUID(), this);
         if (p.getUUID().equals(pilot)) {
             if (!flight.transferring()) flight.stop();
-            pilot = plan().opening == null ? crew.keySet().stream().findFirst().orElse(null) : null;
+            pilot = !plan().exterior() ? crew.keySet().stream().findFirst().orElse(null) : null;
         }
         if (!p.hasDisconnected()) {
             applyFooting(p, false);
@@ -466,11 +786,11 @@ public final class CabinEntity extends Entity {
             p.setShiftKeyDown(false);
             p.setSprinting(false);
             p.setPose(net.minecraft.world.entity.Pose.STANDING);
-            p.closeContainer();
+            if (!plan().starship() || p.containerMenu != p.inventoryMenu) p.closeContainer();
             if (exit && p.level() == level() && ShipAccess.operate(p)) {
                 p.getAbilities().flying = true;
                 p.onUpdateAbilities();
-                var out = pose().world(new Point(0, plan().size.height() + 1, 0));
+                var out = pose().world(new Point(0, plan().hull.maxY() + 1, 0));
                 p.connection.teleport(out.x(), out.y(), out.z(), p.getYRot(), p.getXRot());
                 p.connection.resetPosition();
             }
@@ -479,9 +799,15 @@ public final class CabinEntity extends Entity {
     }
 
     public boolean control(ServerPlayer p, String action) {
-        if (!contains(p) || !ShipAccess.operate(p)) return false;
+        if (!contains(p)) return false;
+        if (plan().starship() && action.equals("leave")) {
+            disembark(crew.get(p.getUUID()));
+            return true;
+        }
+        if (!ShipAccess.operate(p)) return false;
         if (action.equals("leave")) { leave(p, true); return true; }
         if (!p.getUUID().equals(pilot)) return false;
+        if (plan().starship()) return action.equals("stop") && flight.stop();
         return switch (action) {
             case "line" -> !fixed && flight.run(Route.LINE);
             case "orbit" -> !fixed && flight.run(Route.ORBIT);
@@ -532,9 +858,19 @@ public final class CabinEntity extends Entity {
         return !hidden(cell) && layout.view.containsKey(cell) ? layout.deck.shape(cell) : CellShape.EMPTY;
     }
 
+    // Check before advancing the ship. External teleports must not be reversed by project().
+    private boolean externallyMoved(Member m) {
+        // During login vanilla can still send falling positions until the client receives its
+        // crew roster. The first session-tagged input confirms the local controls are active.
+        if (!plan().starship() || m.seat != null || m.player.isPassenger()
+                || !m.controlling) return false;
+        var at = pose().world(m.body.feet());
+        return m.player.distanceToSqr(at.x(), at.y(), at.z()) > .25;
+    }
+
     private boolean valid(Member m) {
         var p = m.player;
-        return p.level() == level() && !p.hasDisconnected() && ShipAccess.aboard(p)
+        return p.level() == level() && !p.isRemoved() && !p.hasDisconnected() && admits(p)
                 && (!p.isPassenger() || seated(p)) && nearby(p, 2);
     }
 
@@ -553,7 +889,21 @@ public final class CabinEntity extends Entity {
         if (!contains(p) || !Float.isFinite(input.yaw()) || !Float.isFinite(input.pitch())
                 || input.epoch() != epoch() || Math.abs(input.pitch()) > 90) return;
         var m = crew.get(p.getUUID());
-        if (m.departure != null || !valid(m) || input.session() != m.session || (input.keys() & ~Walker.KEYS) != 0) return;
+        if (m.departure != null || !valid(m) || input.session() != m.session) return;
+        if (m.chair != null) {
+            if (input.action() != CabinInput.DRIVE || input.sequence() != leg() || !isPilot(p) || p.isPassenger()
+                    || (input.keys() & ~(Keys.MASK | CabinInput.DISMOUNT)) != 0) {
+                input.reject(p);
+                return;
+            }
+            m.controlling = true;
+            m.yaw = Mth.wrapDegrees(input.yaw());
+            m.pitch = input.pitch();
+            if ((input.keys() & CabinInput.DISMOUNT) != 0 || !canPilot(p)) stand(m);
+            else flight.steer(p.containerMenu == p.inventoryMenu ? input.keys() : Keys.BRAKE);
+            return;
+        }
+        if ((input.keys() & ~Walker.KEYS) != 0) return;
         if (p.isPassenger() && (input.sequence() != 0 || m.seat == null)) return;
         if (input.action() < CabinInput.MOVE || input.action() > CabinInput.USE_OFF) return;
         if (input.action() == CabinInput.ABORT) {
@@ -569,6 +919,7 @@ public final class CabinEntity extends Entity {
         }
         if (input.action() == CabinInput.MOVE && input.sequence() != 0
                 && !m.inputs.offer(input.sequence(), input.keys(), Mth.wrapDegrees(input.yaw()))) return;
+        m.controlling = true;
         flight.acknowledge(p.getUUID(), input.epoch());
         m.yaw = Mth.wrapDegrees(input.yaw());
         m.pitch = input.pitch();
@@ -654,7 +1005,11 @@ public final class CabinEntity extends Entity {
             return;
         }
         member.dig.cancel(this);
-        if (input.action() == CabinInput.USE && (input.keys() & CabinInput.SECONDARY) == 0 && plan().atHelm(hit.block())) {
+        if (input.action() == CabinInput.USE && (input.keys() & CabinInput.SECONDARY) == 0 && helm(hit)) {
+            if (plan().starship()) {
+                takeChair(member, plan().chair(hit));
+                return;
+            }
             if (p.getUUID().equals(owner) && pilot == null && ShipAccess.operate(p)) {
                 pilot = p.getUUID();
                 publishCrew(true);
@@ -665,6 +1020,53 @@ public final class CabinEntity extends Entity {
         }
         if (CabinInteraction.use(interior, p, hit, input) && input.action() == CabinInput.USE)
             member.passed = input;
+    }
+
+    private boolean canPilot(ServerPlayer p) {
+        return plan().starship() && ShipAccess.passenger(p) && ShipAccess.hasFlightKey(p);
+    }
+
+    private void takeChair(Member m, BridgeChair chair) {
+        var p = m.player;
+        boolean permitted = canPilot(p);
+        if (!permitted || pilot != null || p.isPassenger() || !flight.navigation.canReclaim(p.getUUID())
+                || (plan() == CabinPlan.GUNGNIR && GungnirDeck.room(m.body.feet()) != 0) || wellRider() != -1) {
+            p.displayClientMessage(Component.translatable(!permitted ? "starship.g1.key_required" : "starship.g1.busy"), true);
+            return;
+        }
+        flight.stop();
+        m.chair = chair;
+        pilot = p.getUUID();
+        m.yaw = plan() == CabinPlan.DAYLIGHT ? 0 : GungnirHelm.BOW;
+        m.pitch = 0;
+        if (p.getAbilities().flying) {
+            p.getAbilities().flying = false;
+            p.onUpdateAbilities();
+        }
+        changeSeat(m, chair.feet());
+    }
+
+    private void stand(Member m) {
+        if (!flight.navigation.autopilot(m.player.getUUID()) || !canPilot(m.player)) flight.stop();
+        var exit = plan() == CabinPlan.DAYLIGHT ? DaylightDeck.bridgeExit(m.chair.aisle(), this::freePad)
+                : GungnirDeck.bridgeExit(m.chair.aisle(), this::freePad);
+        m.chair = null;
+        pilot = null;
+        if (!flight.navigation.autopilot(m.player.getUUID())) m.pitch = 8;
+        changeSeat(m, exit);
+    }
+
+    private void changeSeat(Member m, Point at) {
+        resetInput(m);
+        m.liftKeys = Walker.JUMP | Walker.SNEAK;
+        m.player.closeContainer();
+        m.stepped = false;
+        m.body.restore(new Walker.State(at, 0, 0, 0, true, false, false, 0));
+        // During automatic cruise the aisle has moved by the time a vanilla position
+        // acknowledgement comes back. As for a moving lift, publish only the local
+        // deck position and a fresh input session. A real external teleport still wins.
+        project(m, flight.navigation.autopilot(m.player.getUUID()) ? Placement.DECK : Placement.RELOCATE);
+        publishCrew(false);
     }
 
     public void toss(ServerPlayer p, ItemEntity item) {
@@ -710,7 +1112,7 @@ public final class CabinEntity extends Entity {
         double moved = body.displace(layout.deck, direction.getStepX(), direction.getStepY(),
                 direction.getStepZ(), distance, level().getGameTime(), workshop().grid);
         if (moved == 0) return;
-        if (entity instanceof ServerPlayer player) project(crew.get(player.getUUID()), false);
+        if (entity instanceof ServerPlayer player) project(crew.get(player.getUUID()), Placement.FOLLOW);
         else drops.relocate(entity);
     }
 
@@ -745,17 +1147,21 @@ public final class CabinEntity extends Entity {
         for (var m : crew.values()) m.player.displayClientMessage(Component.translatable("starship.g0." + message), true);
     }
 
+    private void resetInput(Member m) {
+        m.dig.cancel(this);
+        for (var click : m.deferred) click.input().reject(m.player);
+        m.deferred.clear();
+        m.passed = null;
+        m.inputs.reset();
+        m.session = m.player.getRandom().nextInt(Integer.MAX_VALUE) + 1;
+    }
+
     /** Native passenger packets own seated input. Discard pending steps across each transition. */
     private boolean ride(Member m, boolean relocate) {
         var p = m.player;
         var seat = CabinSeat.of(p.getVehicle());
         if (seat != m.seat) {
-            m.dig.cancel(this);
-            for (var click : m.deferred) click.input().reject(p);
-            m.deferred.clear();
-            m.passed = null;
-            m.inputs.reset();
-            m.session = p.getRandom().nextInt(Integer.MAX_VALUE) + 1;
+            resetInput(m);
             m.seat = seat;
             if (seat != null) {
                 // Reserve standing clearance and a safe login point above the cushion.
@@ -777,7 +1183,17 @@ public final class CabinEntity extends Entity {
         return true;
     }
 
-    private void project(Member m, boolean relocate) {
+    private enum Placement { FOLLOW, DECK, RELOCATE, KEEP_LOOK }
+
+    static void teleportKeepingLook(ServerPlayer p, double x, double y, double z) {
+        // The listener subtracts its current angles. Send zero *relative* turn so a mouse
+        // movement made while the position packet is in flight is never undone.
+        p.connection.teleport(x, y, z, p.getYRot(), p.getXRot(), RelativeMovement.ROTATION);
+        p.connection.resetPosition();
+    }
+
+    private void project(Member m, Placement placement) {
+        boolean relocate = placement != Placement.FOLLOW;
         var p = m.player;
         var world = pose().world(m.body.feet());
         boolean moved = p.distanceToSqr(world.x(), world.y(), world.z()) > 1e-12;
@@ -788,7 +1204,9 @@ public final class CabinEntity extends Entity {
         p.setShiftKeyDown(m.body.crouching());
         if (p.isSprinting() != m.body.sprinting()) p.setSprinting(m.body.sprinting());
         p.setPose(m.body.crouching() ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
-        if (relocate) {
+        if (placement == Placement.KEEP_LOOK) {
+            teleportKeepingLook(p, world.x(), world.y(), world.z());
+        } else if (placement == Placement.RELOCATE) {
             // A teleport can be acknowledged before the next listener tick resets its movement origin.
             p.connection.teleport(world.x(), world.y(), world.z(), facing, m.pitch);
             p.connection.resetPosition();
@@ -796,6 +1214,9 @@ public final class CabinEntity extends Entity {
             p.setPos(world.x(), world.y(), world.z());
             p.setYRot(facing);
             p.setXRot(m.pitch);
+            // The crew snapshot already delivers the new local feet and input ack.
+            // A separate vanilla ack could restore a world position the ship has left.
+            if (placement == Placement.DECK) p.connection.resetPosition();
         }
         p.setYHeadRot(facing);
         // ChunkMap.move visits every tracked entity. Never walk that list for a stationary cabin.
@@ -805,18 +1226,28 @@ public final class CabinEntity extends Entity {
 
     private void stepOff(Member m, Pose before) {
         var p = m.player;
+        if (plan() == CabinPlan.DAYLIGHT && running()) {
+            // A moving carrier must not transfer its velocity or physical
+            // departure anchor to someone crossing the side hatch.
+            ShipDescent.drop(this, p, m.body.feet());
+            return;
+        }
         var after = pose();
         var out = after.world(m.body.feet());
+        if (plan() == CabinPlan.DAYLIGHT) ShipDescent.begin(this, p, out, false);
         leave(p, false);
-        p.connection.teleport(out.x(), out.y(), out.z(), heading() + m.yaw, m.pitch);
-        p.connection.resetPosition();
+        if (plan() == CabinPlan.DAYLIGHT) teleportKeepingLook(p, out.x(), out.y(), out.z());
+        else {
+            p.connection.teleport(out.x(), out.y(), out.z(), heading() + m.yaw, m.pitch);
+            p.connection.resetPosition();
+        }
         applyFooting(p, false);
         ExitMotion.send(this, p, before, m.body.state());
     }
 
     @Override public void onAddedToLevel() {
         super.onAddedToLevel();
-        if (!level().isClientSide || plan().opening != null) CabinColumns.of(level()).docks.update(this);
+        if (!level().isClientSide || plan().exterior()) CabinColumns.of(level()).docks.update(this);
     }
 
     @Override public void tick() {
@@ -825,36 +1256,72 @@ public final class CabinEntity extends Entity {
             boolean moved = target != null || getYRot() != entityData.get(HEADING);
             if (target != null) { setPos(target); target = null; }
             setYRot(entityData.get(HEADING));
-            if (moved && plan().opening != null) CabinColumns.of(level()).docks.update(this);
+            if (moved && plan().exterior()) CabinColumns.of(level()).docks.update(this);
             return;
         }
+        if (plan() == CabinPlan.GUNGNIR) well.tick(this);
         residents.restore();
-        interior.tick(!crew.isEmpty() || residents.occupied());
+        interior.tick(!crew.isEmpty() || residents.occupied() || navigation().overflight());
         // Publish the contact pose for one tick before returning control to vanilla. Otherwise the
         // client receives a later ship transform and integrates its release velocity in the same frame.
         var passengers = List.copyOf(crew.values());
         for (Member m : passengers) {
             if (!valid(m)) leave(m.player, false);
+            else if (externallyMoved(m)) {
+                var p = m.player;
+                leave(p, false);
+                // A client can receive an external teleport a frame before the roster change,
+                // project its old feet once more and walk straight back into the previous room.
+                // Publish the authoritative position after releasing the local controls.
+                p.connection.teleport(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
+                p.connection.resetPosition();
+            } else if (m.chair != null && (!canPilot(m.player) || m.player.isPassenger())) stand(m);
             else if (m.departure != null) stepOff(m, m.departure);
         }
-        var before = plan().opening == null && drops.empty() && !residents.occupied() ? null : pose();
+        boolean needsDeparturePose = plan().opening != null || (plan() == CabinPlan.DAYLIGHT && !crew.isEmpty());
+        var before = needsDeparturePose || !drops.empty() || residents.occupied() ? pose() : null;
         boolean committed = flight.tick(crew.keySet());
+        if (plan() == CabinPlan.DAYLIGHT) {
+            boolean closed = running();
+            if (closed) for (var m : crew.values()) {
+                if (DaylightDeck.approaching(m.body.feet())) { closed = false; break; }
+            }
+            entityData.set(HATCH_CLOSED, closed);
+        }
         if (committed) entityData.set(EPOCH, epoch() + 1);
         residents.carry(before, committed);
-        for (var m : crew.values()) {
+        // Vanilla's normal entity tracking can lag the player teleport by several ticks.
+        // Move the tracked hull for this crew on the same connection, before relocating the camera.
+        var hullUpdate = committed && plan().starship()
+                ? new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(this) : null;
+        var placement = !committed ? Placement.FOLLOW : hullUpdate != null ? Placement.KEEP_LOOK : Placement.RELOCATE;
+        for (var m : plan() == CabinPlan.GUNGNIR ? List.copyOf(crew.values()) : crew.values()) {
             if (committed) {
+                if (navigation() == NavMode.REJOIN) CabinMenus.carry(m.player, this);
+                if (hullUpdate != null) m.player.connection.send(hullUpdate);
+                m.controlling = false;
                 m.inputs.reset();
                 m.deferred.clear();
             }
+            if (m.chair != null) {
+                project(m, placement);
+                continue;
+            }
             if (!ride(m, committed)) {
+                int ack = m.inputs.acknowledged();
+                boolean g1 = plan() == CabinPlan.GUNGNIR;
+                Point feet = g1 ? m.body.feet() : null;
+                boolean grounded = m.body.supported();
                 m.stepped = m.inputs.advance(m.body, layout.deck);
-                if (plan().opening != null && plan().opening.outside(m.body.feet())) {
+                if (g1 && ack != m.inputs.acknowledged() && lift(m, feet, grounded)) continue;
+                if ((hatchOpen() && DaylightDeck.outside(m.body.feet()))
+                        || (plan().opening != null && plan().opening.outside(m.body.feet()))) {
                     m.departure = committed ? pose() : before;
                     m.deferred.clear();
-                    project(m, committed);
+                    project(m, placement);
                     continue;
                 }
-                project(m, committed);
+                project(m, placement);
             }
             queuedClick(m);
             m.dig.tick(this, interior, m.yaw, m.pitch);
@@ -862,7 +1329,7 @@ public final class CabinEntity extends Entity {
         var room = workshop();
         if (room != null && !travelling() && !committed) {
             // A block callback can change membership or replace the very block being touched.
-            for (var m : passengers) if (m.departure == null && !m.player.isPassenger() && crew.get(m.player.getUUID()) == m)
+            for (var m : passengers) if (m.departure == null && m.chair == null && !m.player.isPassenger() && crew.get(m.player.getUUID()) == m)
                 room.grid.touch(m.body.bounds(), m.player);
             // A plate or other contact can remove a container after the initial room update.
             if (!drops.empty()) interior.publish(false);
@@ -892,6 +1359,7 @@ public final class CabinEntity extends Entity {
     }
 
     @Override public void onRemovedFromLevel() {
+        if (!level().isClientSide) well.clear(this);
         if (level().isClientSide) view.untrack(this);
         else {
             var owners = CabinColumns.of(level()).occupants;

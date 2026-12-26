@@ -3,6 +3,7 @@ package dev.starship.cabin;
 import dev.starship.space.cabin.CabinAddress;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -22,10 +23,20 @@ public final class CabinColumns {
 
     private final ConcurrentMap<Long, CabinColumn> active = new ConcurrentHashMap<>();
     final DockIndex docks = new DockIndex();
+    final java.util.Map<net.minecraft.world.entity.player.Player, ShipDescent> descents = new java.util.WeakHashMap<>();
     final java.util.Map<java.util.UUID, LooseCargo> cargo = new java.util.HashMap<>();
     final java.util.Map<java.util.UUID, CabinEntity> occupants = new java.util.HashMap<>();
     final java.util.Map<ServerPlayer, CrewReturn> returning = new java.util.IdentityHashMap<>();
     private volatile EmptyLevelChunk missing;
+    private int arrivalUntil = Integer.MIN_VALUE;
+
+    void arriving(int tick) { arrivalUntil = tick + 1200; }
+
+    public BooleanSupplier closingBudget(int tick, BooleanSupplier vanilla) {
+        if (tick > arrivalUntil) return vanilla;
+        int[] remaining = {2048};
+        return () -> remaining[0]-- > 0 && vanilla.getAsBoolean();
+    }
 
     public static CabinColumns of(Level level) { return ((Host) level).starship$columns(); }
 

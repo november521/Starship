@@ -1,6 +1,8 @@
 package dev.starship;
 
 import dev.starship.command.ShipCommands;
+import dev.starship.platform.FlightKey;
+import net.neoforged.neoforge.registries.DeferredItem;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinColumns;
 import dev.starship.cabin.CabinSeat;
@@ -21,6 +23,9 @@ import dev.starship.ship.ShipEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -32,6 +37,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Starship {
     public static final String ID = "starship";
     private static final DeferredRegister<EntityType<?>> TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
+    public static final DeferredItem<FlightKey> FLIGHT_KEY =
+            ITEMS.registerItem("flight_key", FlightKey::new, new Item.Properties().stacksTo(1));
     public static final DeferredHolder<EntityType<?>, EntityType<ShipEntity>> DAYLIGHT =
             registerShip("daylight", DaylightSpec.INSTANCE);
     public static final DeferredHolder<EntityType<?>, EntityType<ShipEntity>> GUNGNIR =
@@ -50,6 +58,8 @@ public final class Starship {
 
     public Starship(IEventBus bus) {
         TYPES.register(bus);
+        ITEMS.register(bus);
+        bus.addListener(Starship::creativeItems);
         bus.addListener(ShipProtocol::register);
         bus.addListener(CruiseProtocol::register);
         bus.addListener(CabinInput::register);
@@ -61,6 +71,10 @@ public final class Starship {
         NeoForge.EVENT_BUS.addListener(Starship::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(Starship::onLeave);
         NeoForge.EVENT_BUS.addListener(new ShipCommands(DAYLIGHT, GUNGNIR)::register);
+    }
+
+    private static void creativeItems(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(FLIGHT_KEY.get());
     }
 
     private static void onToss(ItemTossEvent event) {

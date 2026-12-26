@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_iron": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": { "items": [{ "items": "minecraft:iron_ingot" }] }
+    },
+    "has_key": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": { "recipe": "starship:flight_key" }
+    }
+  },
+  "requirements": [["has_iron", "has_key"]],
+  "rewards": { "recipes": ["starship:flight_key"] }
+}

@@ -44,7 +44,7 @@ public final class CabinMining {
     void start(CabinEntity ship, CabinInterior interior, Deck.Hit hit, CabinInput input) {
         cancel(ship);
         var room = interior.room();
-        if (room == null || !room.grid.size.contains(hit.block()) || hit.adjacent() == null) {
+        if (room == null || !ship.blocks().containsKey(hit.block()) || hit.adjacent() == null) {
             input.reject(player);
             return;
         }

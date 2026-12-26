@@ -149,7 +149,9 @@ record CabinDelta(int entity, UUID owner, int slot, CabinPlan plan, int revision
             remaining -= size;
             if (cell < 0 || cell >= plan.size.volume() || state == null || size > MAX_VISUAL_BYTES || remaining < 0)
                 throw new DecoderException("Invalid cabin cell");
-            edits.add(new Change(plan.size.cell(cell), state, visual));
+            var at = plan.size.cell(cell);
+            if (!plan.editable(at.x(), at.y(), at.z())) throw new DecoderException("Protected cabin cell");
+            edits.add(new Change(at, state, visual));
         }
         return new CabinDelta(entity, owner, slot, plan, revision, reset, offset, total, List.copyOf(edits));
     }

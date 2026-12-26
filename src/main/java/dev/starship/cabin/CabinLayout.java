@@ -38,6 +38,8 @@ final class CabinLayout {
         if (!cells.isEmpty()) throw new IllegalStateException("Cannot resize an occupied grid");
         plan = next;
         deck = new Deck(plan.size, plan.opening);
+        if (plan == CabinPlan.GUNGNIR) GungnirDeck.install(deck);
+        if (plan == CabinPlan.DAYLIGHT) DaylightDeck.install(deck);
     }
     private final Map<Cell, BlockState> cells = new HashMap<>();
     private int wet;
@@ -84,6 +86,7 @@ final class CabinLayout {
     boolean put(Cell cell, BlockState state) { return put(cell, state, null); }
 
     boolean put(Cell cell, BlockState state, CabinGrid grid) {
+        if (!plan.editable(cell.x(), cell.y(), cell.z())) return false;
         var previous = cells.getOrDefault(cell, Blocks.AIR.defaultBlockState());
         if (previous == state && (state.isAir() || grid == null)) return false;
         var next = shape(state, grid, cell);

@@ -78,6 +78,11 @@ final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.
         }
         // Install every state before loading a single block entity or notifying neighbours.
         supportFaces();
+        // Navigation in the backing columns must see the immutable bulkheads too.
+        if (cabin.plan() == CabinPlan.GUNGNIR)
+            GungnirDeck.forEachBarrier(c -> support(c.x(), c.y(), c.z()));
+        if (cabin.plan() == CabinPlan.DAYLIGHT)
+            DaylightDeck.barriers(c -> support(c.x(), c.y(), c.z()));
         if (getLevel() instanceof ServerLevel) {
             cabin.blocks().forEach((c, state) -> at(pos(c)).seed(pos(c), state));
             restore(saved.getCompound("Machines"));
@@ -183,6 +188,7 @@ final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.
 
     /** During a push only moving faces have a direction-dependent shape. */
     @Override public CellShape at(int x, int y, int z, CellShape cached) {
+        if (!cabin.plan().editable(x, y, z)) return cached;
         var c = new Cell(x, y, z);
         var state = getBlockState(pos(c));
         return state.is(Blocks.MOVING_PISTON) || state != cabin.blocks().getOrDefault(c, Blocks.AIR.defaultBlockState())
@@ -225,7 +231,7 @@ final class CabinGrid implements AutoCloseable, Deck.ContactShape, FluidContact.
 
     Point world(double x, double y, double z) { return cabin.pose().world(address.local(x, y, z)); }
     boolean ticking(BlockPos p) {
-        return live && size.contains(p.getX() - address.x(), p.getY() - CabinAddress.FLOOR, p.getZ() - address.z());
+        return live && cabin.plan().editable(p.getX() - address.x(), p.getY() - CabinAddress.FLOOR, p.getZ() - address.z());
     }
 
     @Override public void close() {

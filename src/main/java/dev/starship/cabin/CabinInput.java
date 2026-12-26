@@ -2,7 +2,6 @@ package dev.starship.cabin;
 
 import dev.starship.core.geometry.Cell;
 import dev.starship.space.cabin.Deck;
-import dev.starship.space.cabin.SpaceSize;
 import dev.starship.space.cabin.Walker;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -19,9 +18,12 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 /** Aiming and key intent, never an accepted position. The cell hint can veto a stale click only. */
 public record CabinInput(int entity, int epoch, int session, int sequence, int keys, float yaw, float pitch,
                          int action, int block, int adjacent, int observed, int neighbour, int prediction) implements CustomPacketPayload {
+    // DRIVE carries the observed navigation leg in sequence. A delayed helm sample
+    // must never stop a newly confirmed jump or steer after automatic arrival.
     // The last click field carries either the placement neighbour or a local break prediction id.
-    static final String VERSION = "15";
-    public static final int MOVE = 0, USE = 1, BREAK = 2, FINISH = 3, ABORT = 4, USE_OFF = 5, SECONDARY = Walker.SNEAK;
+    static final String VERSION = "22";
+    public static final int MOVE = 0, USE = 1, BREAK = 2, FINISH = 3, ABORT = 4, USE_OFF = 5, DRIVE = 6;
+    public static final int DISMOUNT = 128, SECONDARY = Walker.SNEAK;
     private static final Type<CabinInput> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cabin"));
     private static final StreamCodec<FriendlyByteBuf, CabinInput> CODEC = StreamCodec.of(
             CabinInput::write, CabinInput::read);
@@ -32,7 +34,7 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
         buf.writeVarInt(msg.entity).writeVarInt(msg.epoch).writeInt(msg.session)
                 .writeVarInt(msg.sequence).writeByte(msg.keys)
                 .writeFloat(msg.yaw).writeFloat(msg.pitch).writeByte(msg.action);
-        if (msg.action != MOVE && msg.action != ABORT)
+        if (msg.action != MOVE && msg.action != DRIVE && msg.action != ABORT)
             buf.writeVarInt(msg.block).writeVarInt(msg.adjacent).writeVarInt(msg.observed)
                     .writeVarInt(use(msg.action) ? msg.neighbour : msg.prediction);
     }
@@ -42,8 +44,8 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
         int keys = buf.readUnsignedByte();
         float yaw = buf.readFloat(), pitch = buf.readFloat();
         int action = buf.readUnsignedByte();
-        if (action < MOVE || action > USE_OFF) throw new io.netty.handler.codec.DecoderException("Unknown cabin input");
-        boolean click = action != MOVE && action != ABORT;
+        if (action < MOVE || action > DRIVE) throw new io.netty.handler.codec.DecoderException("Unknown cabin input");
+        boolean click = action != MOVE && action != DRIVE && action != ABORT;
         return new CabinInput(id, epoch, session, sequence, keys, yaw, pitch, action,
                 click ? buf.readVarInt() : 0, click ? buf.readVarInt() : 0,
                 click ? buf.readVarInt() : 0, use(action) ? buf.readVarInt() : 0,
@@ -84,20 +86,22 @@ public record CabinInput(int entity, int epoch, int session, int sequence, int k
     }
 
     private static int state(CabinEntity ship, Cell cell) {
-        if (cell == null || !ship.plan().size.contains(cell) || ship.hidden(cell)) return 0;
+        if (cell == null || !ship.plan().editable(cell.x(), cell.y(), cell.z()) || ship.hidden(cell)) return 0;
         var room = ship.workshop();
         var state = room == null ? ship.blocks().get(cell) : room.state(cell);
         return state == null ? 0 : Block.getId(state);
     }
 
-    public static int code(Cell c) { return c == null || !SpaceSize.HANGAR.contains(c) ? 0 : SpaceSize.HANGAR.index(c) + 1; }
+    public static int code(Cell c) { return c == null || !CabinPlan.WIRE.contains(c) ? 0 : CabinPlan.WIRE.index(c) + 1; }
 
     @Override public Type<CabinInput> type() { return TYPE; }
 
     public static void register(RegisterPayloadHandlersEvent event) {
         CabinDelta.register(event);
+        NavIntent.register(event);
         CrewDelta.register(event);
         ExitMotion.register(event);
+        ShipDescent.register(event);
         BreakDelta.register(event);
         BreakRejected.register(event);
         CargoDelta.register(event);

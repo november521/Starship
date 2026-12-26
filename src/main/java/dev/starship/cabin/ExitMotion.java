@@ -35,7 +35,8 @@ record ExitMotion(int ship, UUID id, int epoch, Vec3 feet, Vec3 velocity, Vec3 c
             var p = ctx.player();
             if (!(msg.velocity.lengthSqr() <= 16 && msg.carried.lengthSqr() <= 9 && msg.feet.lengthSqr() <= 2000)) return;
             if (p.level().getEntity(msg.ship) instanceof CabinEntity cabin && cabin.getUUID().equals(msg.id)
-                    && cabin.epoch() == msg.epoch && !cabin.contains(p) && cabin.plan().opening != null) {
+                    && cabin.epoch() == msg.epoch && !cabin.contains(p)
+                    && (cabin.plan().opening != null || cabin.plan() == CabinPlan.DAYLIGHT)) {
                 var local = new Point(msg.feet.x, msg.feet.y, msg.feet.z);
                 var shown = asVec(cabin.pose().world(local));
                 // A new position packet can be a transform ahead of the displayed ship. The displacement

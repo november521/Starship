@@ -2,6 +2,9 @@ package dev.starship.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.starship.Starship;
+import dev.starship.client.ui.Console;
+import dev.starship.client.ui.FlightStrip;
+import dev.starship.client.ui.Rect;
 import dev.starship.core.controls.Keys;
 import dev.starship.network.ShipProtocol.Controls;
 import dev.starship.network.ShipProtocol.Edit;
@@ -23,7 +26,7 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = Starship.ID, value = Dist.CLIENT)
 public final class ClientEvents {
-    private static final KeyMapping DOWN = key("descend", GLFW.GLFW_KEY_X);
+    static final KeyMapping DOWN = key("descend", GLFW.GLFW_KEY_X);
     static final KeyMapping BRAKE = key("brake", GLFW.GLFW_KEY_B);
     private static int previous = -1;
 
@@ -47,7 +50,14 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void click(InputEvent.InteractionKeyMappingTriggered event) {
         var player = Minecraft.getInstance().player;
-        if (player == null || !(player.getVehicle() instanceof ShipEntity ship)) return;
+        if (player == null) return;
+        var cabin = CabinClient.active();
+        if (cabin != null && cabin.driving(player)) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+            return;
+        }
+        if (!(player.getVehicle() instanceof ShipEntity ship)) return;
         if (ship.isPilot(player) && ship.cruiseStatus() == null) return;
         if (!event.isUseItem() && !event.isAttack()) return;
         event.setCanceled(true);
@@ -64,21 +74,24 @@ public final class ClientEvents {
             previous = -1;
             return;
         }
-        int keys = 0;
-        if (mc.screen == null && mc.isWindowActive()) {
-            var options = mc.options;
-            if (options.keyUp.isDown()) keys |= Keys.FORWARD;
-            if (options.keyDown.isDown()) keys |= Keys.BACK;
-            if (options.keyLeft.isDown()) keys |= Keys.LEFT;
-            if (options.keyRight.isDown()) keys |= Keys.RIGHT;
-            if (options.keyJump.isDown()) keys |= Keys.UP;
-            if (DOWN.isDown()) keys |= Keys.DOWN;
-            if (BRAKE.isDown()) keys |= Keys.BRAKE;
-        }
+        int keys = mc.screen == null && mc.isWindowActive() ? flightKeys(mc) : 0;
         if (keys != previous || (keys != 0 && mc.player.tickCount % Keys.HEARTBEAT_TICKS == 0)) {
             PacketDistributor.sendToServer(new Controls(keys));
             previous = keys;
         }
+    }
+
+    static int flightKeys(Minecraft mc) {
+        int keys = 0;
+        var options = mc.options;
+        if (options.keyUp.isDown()) keys |= Keys.FORWARD;
+        if (options.keyDown.isDown()) keys |= Keys.BACK;
+        if (options.keyLeft.isDown()) keys |= Keys.LEFT;
+        if (options.keyRight.isDown()) keys |= Keys.RIGHT;
+        if (options.keyJump.isDown()) keys |= Keys.UP;
+        if (DOWN.isDown()) keys |= Keys.DOWN;
+        if (BRAKE.isDown()) keys |= Keys.BRAKE;
+        return keys;
     }
 
     /** Keep deck instructions contextual and respect rebound controls. */
@@ -108,12 +121,12 @@ public final class ClientEvents {
             detail.append(Component.translatable("starship.deck.edit"));
         } else return;
         var gui = event.getGuiGraphics();
-        int w = Math.max(mc.font.width(title), mc.font.width(detail)) + 18;
-        int y = ship.cruiseStatus() == null ? 10 : 72;
-        gui.fill(10, y, 10 + w, y + 32, 0xDA091626);
-        gui.fill(10, y, 12, y + 32, 0xFF7DE6F4);
-        gui.drawString(mc.font, title, 19, y + 5, 0xFF7DE6F4, false);
-        gui.drawString(mc.font, detail, 19, y + 18, 0xFFF1FAFF, false);
+        var ui = new Console(gui, mc.font);
+        int w = Math.min(gui.guiWidth() - 16, Math.max(mc.font.width(title), mc.font.width(detail)) + 20);
+        var box = new Rect((gui.guiWidth() - w) / 2, ship.cruiseStatus() == null ? 6 : 58, w, 31);
+        FlightStrip.glass(ui, box, Console.CYAN);
+        ui.center(title, box.inset(7, 0).row(2, 14), Console.CYAN);
+        ui.center(detail, box.inset(7, 0).row(15, 14), Console.WHITE);
     }
 
     private ClientEvents() {}
