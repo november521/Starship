@@ -18,7 +18,7 @@ public enum CabinPlan {
     HANGAR(1, SpaceSize.HANGAR, false),
     DOCK(2, SpaceSize.CABIN, true),
     OPEN_HANGAR(3, SpaceSize.HANGAR, true),
-    GUNGNIR(4, GungnirDeck.SIZE, null, GungnirDeck.ENVELOPE, GungnirSpec.INSTANCE, 90),
+    GUNGNIR(4, GungnirDeck.SIZE, null, GungnirDeck.ENVELOPE, GungnirSpec.INSTANCE, GungnirHelm.BOW),
     DAYLIGHT(5, DaylightDeck.SIZE, null, DaylightDeck.ENVELOPE, DaylightSpec.INSTANCE, 0);
 
     static final SpaceSize WIRE = new SpaceSize(69, 64, 22);

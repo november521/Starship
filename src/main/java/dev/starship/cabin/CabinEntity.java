@@ -1037,7 +1037,7 @@ public final class CabinEntity extends Entity {
         flight.stop();
         m.chair = chair;
         pilot = p.getUUID();
-        m.yaw = plan().bowOffset;
+        m.yaw = plan() == CabinPlan.DAYLIGHT ? 0 : GungnirHelm.BOW;
         m.pitch = 0;
         if (p.getAbilities().flying) {
             p.getAbilities().flying = false;

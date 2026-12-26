@@ -7,6 +7,7 @@ import dev.starship.core.geometry.Pose;
 /** Only Gungnir uses a quarter-turn between the deck and bow. Inputs are held for
  * at most half a second. A rejected sweep needs a fresh instruction before retrying. */
 final class GungnirHelm {
+    static final float BOW = 90;
     private Flight motion = Flight.STOP;
     private int keys;
     private int expires;
