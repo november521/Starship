@@ -1,8 +1,20 @@
 package dev.starship.client;
 
-/** Check both slider states independently in the main and Iris shadow passes. */
+import dev.starship.cabin.CabinEntity;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+/** Check Daylight's bridge panel and both slider states in the main and Iris shadow passes. */
 public final class DaylightDraws {
     private static int views, shadows, deployed, retracted;
+
+    public static void checkPanel(Screen screen, CabinEntity ship) {
+        if (!(screen instanceof CabinPanel panel) || panel.ship != ship
+                || !panel.getTitle().equals(Component.translatable("entity.starship.daylight"))) {
+            String actual = screen == null ? "closed" : screen.getClass().getSimpleName() + " " + screen.getTitle();
+            throw new IllegalStateException("Expected Daylight overview for " + ship.getUUID() + ", got " + actual);
+        }
+    }
 
     public static void watch() {
         HullView.observer = (shadow, view, submitted, expected) -> {
