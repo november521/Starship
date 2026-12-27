@@ -13,8 +13,6 @@ public enum CabinPlan {
     GUNGNIR(4, GungnirDeck.SIZE, null, GungnirDeck.ENVELOPE),
     DAYLIGHT(5, DaylightDeck.SIZE, null, DaylightDeck.ENVELOPE);
 
-    static final SpaceSize WIRE = new SpaceSize(69, 64, 22);
-
     public boolean starship() { return this == GUNGNIR || this == DAYLIGHT; }
 
     /** Same real silhouette for rain shielding and distant terrain lighting. */

@@ -1,7 +1,6 @@
 package dev.starship.cabin;
 
 import dev.starship.core.geometry.Point;
-import dev.starship.space.cabin.Gangway;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +50,6 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
         int epoch = buf.readVarInt(), count = buf.readUnsignedByte();
         if (count < 1 || count > LIMIT) throw new DecoderException("Invalid cargo change count");
         var list = new ArrayList<Mark>(count);
-        var size = CabinPlan.WIRE;
         for (int i = 0; i < count; i++) {
             int entity = buf.readVarInt();
             UUID uuid = buf.readUUID();
@@ -60,8 +58,7 @@ record CargoDelta(int ship, UUID owner, int epoch, List<Mark> changes) implement
             if (flags > 5) throw new DecoderException("Invalid cargo type");
             if ((flags & 1) != 0) {
                 float x = buf.readFloat(), y = buf.readFloat(), z = buf.readFloat();
-                if (!(Math.abs(x) <= size.halfWidth() && y >= -.001 && y <= size.height()
-                        && z >= size.minZ() - Gangway.EXTRA && z <= size.halfLength()))
+                if (!CabinWire.validCargo(x, y, z))
                     throw new DecoderException("Cargo outside ship");
                 at = new Point(x, y, z);
             }

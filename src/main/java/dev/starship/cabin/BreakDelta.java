@@ -24,7 +24,7 @@ public record BreakDelta(int ship, UUID owner, int epoch, int breaker, Cell cell
     private static final Type<BreakDelta> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "cracks"));
     private static final StreamCodec<FriendlyByteBuf, BreakDelta> CODEC = StreamCodec.of(
             (buf, m) -> buf.writeVarInt(m.ship).writeUUID(m.owner).writeVarInt(m.epoch).writeVarInt(m.breaker)
-                    .writeVarInt(CabinInput.code(m.cell)).writeVarInt(Block.getId(m.state)).writeByte(m.stage),
+                    .writeVarInt(CabinWire.hint(m.cell)).writeVarInt(Block.getId(m.state)).writeByte(m.stage),
             BreakDelta::read);
 
     @Override public Type<BreakDelta> type() { return TYPE; }
@@ -32,13 +32,13 @@ public record BreakDelta(int ship, UUID owner, int epoch, int breaker, Cell cell
     private static BreakDelta read(FriendlyByteBuf buf) {
         int id = buf.readVarInt();
         var uuid = buf.readUUID();
-        int epoch = buf.readVarInt(), player = buf.readVarInt(), index = buf.readVarInt() - 1;
+        int epoch = buf.readVarInt(), player = buf.readVarInt(), code = buf.readVarInt();
         var state = Block.BLOCK_STATE_REGISTRY.byId(buf.readVarInt());
         int stage = buf.readByte();
-        var space = CabinPlan.WIRE;
-        if (index < 0 || index >= space.volume() || state == null || state.isAir() || stage < BROKEN || stage > 9)
+        var cell = CabinWire.fromHint(code);
+        if (cell == null || state == null || state.isAir() || stage < BROKEN || stage > 9)
             throw new DecoderException("Invalid mining effect");
-        return new BreakDelta(id, uuid, epoch, player, space.cell(index), state, stage);
+        return new BreakDelta(id, uuid, epoch, player, cell, state, stage);
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
