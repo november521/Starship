@@ -4,6 +4,7 @@ import dev.starship.Starship;
 import dev.starship.cabin.CabinEntity;
 import dev.starship.cabin.CabinPlan;
 import dev.starship.cabin.GungnirDeck;
+import dev.starship.cabin.NavIntent;
 import dev.starship.cabin.NavMode;
 import dev.starship.core.geometry.Pose;
 import dev.starship.core.geometry.Cell;
@@ -364,11 +365,13 @@ final class CrewServer {
     private static CabinEntity daylight;
 
     /** Independent clients agree on each subject's light, including when only the observer moves. */
+    private static NavIntent lastExit;
+
     private static void lights(MinecraftServer server, ServerPlayer pilot, ServerPlayer mate) throws IOException {
         var level = server.overworld();
         if (stage == 8) {
             if (server.getPlayerCount() != 0) return;
-            Files.writeString(Path.of("result.txt"), "PASS two ships, cabin, shore and bridge light checks");
+            Files.writeString(Path.of("result.txt"), "PASS two ships, cabin, shore and bridge light checks, stale session rejected, same-session exit across counters");
             active = false;
             server.halt(false);
             return;
@@ -425,6 +428,7 @@ final class CrewServer {
             }
             case 6 -> {
                 check(CabinEntity.current(pilot) == null && ship.contains(mate), "shore observer");
+                lastExit = NavIntent.of(ship, mate, NavIntent.Action.DISEMBARK, 0);
                 ship.leave(mate, false);
                 pilot.getInventory().setItem(8, new ItemStack(Starship.FLIGHT_KEY.get()));
                 pilot.inventoryMenu.broadcastChanges();
@@ -434,6 +438,15 @@ final class CrewServer {
             }
             case 7 -> {
                 check(ship.driving(pilot) && ship.contains(mate), "bridge pair");
+                // A delayed exit cannot eject the passenger after reboarding the same ship.
+                check(ship.session(mate) != lastExit.session() && !ship.navigate(mate, lastExit)
+                        && CabinEntity.current(mate) == ship, "stale exit accepted after reboarding");
+                // Arrival can advance both counters while a panel click is in flight.
+                var delayed = new NavIntent(ship.getId(), ship.getUUID(), ship.session(mate),
+                        ship.epoch() + 1, ship.leg() + 1, NavIntent.Action.DISEMBARK,
+                        NavIntent.Target.OPEN, 0, 0, 0, false, lastExit.mark(), "");
+                check(ship.navigate(mate, delayed) && CabinEntity.current(mate) == null
+                        && !ship.contains(mate) && ship.driving(pilot), "arrival prevented a valid exit");
                 signal("LIGHT_FINISH");
             }
         }

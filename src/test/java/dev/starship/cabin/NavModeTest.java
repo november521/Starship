@@ -1,5 +1,6 @@
 package dev.starship.cabin;
 
+import java.util.Arrays;
 import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
 
@@ -7,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NavModeTest {
     @Test void routeStateFitsBelowTheAutopilotBit() {
+        assertEquals("MANUAL,TURN,CRUISE,TERRAIN,VIEW,BRAKING,STOPPING,CLIMB,HIGH,ARRIVAL,REJOIN,"
+                        + "CHARGE,PREPARE,ENTRY,EXIT,SYNC",
+                String.join(",", Arrays.stream(NavMode.values()).map(Enum::name).toList()));
         for (var mode : NavMode.values()) {
             int packed = (2560 << 5) | 16 | mode.ordinal();
             assertSame(mode, NavMode.of(packed & 15));
