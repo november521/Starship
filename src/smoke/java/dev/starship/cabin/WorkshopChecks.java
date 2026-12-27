@@ -82,7 +82,10 @@ public final class WorkshopChecks {
     }
 
     public static void step(ServerLevel level, int step) {
-        if (step == 0) ProfileFleet.start(level, 2);
+        if (step == 0) {
+            CrewCapacityChecks.verify(level);
+            ProfileFleet.start(level, 2);
+        }
         var ship = ProfileFleet.first();
         var pilot = ProfileFleet.pilot();
         var room = ship.workshop();

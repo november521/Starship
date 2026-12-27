@@ -625,7 +625,7 @@ public final class CabinEntity extends Entity {
     boolean board(ServerPlayer p, Point saved) {
         if (plan().starship() && saved == null) return false;
         if (!admits(p) || p.level() != level() || p.isPassenger() || current(p) != null
-                || crew.size() >= CrewDelta.LIMIT || flight.transferring() || distanceToSqr(p) > 64 * 64 || isRemoved()) return false;
+                || CrewRules.full(crew.size()) || flight.transferring() || distanceToSqr(p) > 64 * 64 || isRemoved()) return false;
         if (!interior.ready() && !interior.connect()) {
             p.displayClientMessage(Component.translatable("starship.read_only"), false);
             return false;
@@ -674,7 +674,7 @@ public final class CabinEntity extends Entity {
     boolean joinAt(ServerPlayer p, Point at) { return joinAt(p, at, null); }
 
     boolean joinAt(ServerPlayer p, Point at, Point previous) {
-        if (!plan().starship() || crew.size() >= CrewDelta.LIMIT || travelling() || navigation().overflight() || isRemoved()
+        if (!plan().starship() || CrewRules.full(crew.size()) || travelling() || navigation().overflight() || isRemoved()
                 || !admits(p) || current(p) != null || p.level() != level() || p.isPassenger()
                 || (plan() == CabinPlan.GUNGNIR ? !GungnirDeck.inside(at) : DaylightDeck.contact(at, hatchOpen()) == null)
                 || !freePad(at) || !interior.ready() && !interior.connect()) return false;
@@ -741,7 +741,7 @@ public final class CabinEntity extends Entity {
     }
 
     boolean cross(ServerPlayer p, Point previous, Point at) {
-        if (plan().opening == null || crew.size() >= CrewDelta.LIMIT || travelling() || isRemoved()
+        if (plan().opening == null || CrewRules.full(crew.size()) || travelling() || isRemoved()
                 || !admits(p) || current(p) != null || p.level() != level() || p.isPassenger()) return false;
         var body = plan().opening.enter(layout.deck, previous, at, p.isCrouching(), p.isSprinting());
         if (body == null || crew.values().stream().anyMatch(m -> m.body.bounds().intersects(body.bounds()))) return false;

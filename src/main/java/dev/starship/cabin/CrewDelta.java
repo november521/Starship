@@ -15,6 +15,7 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 
 /** Relative positions only. A full roster is required on first tracking and membership changes. */
 record CrewDelta(int entity, UUID ship, int epoch, boolean full, List<Entry> members) implements CustomPacketPayload {
+    // Protocol 22 decoder bound. Keep independent of gameplay capacity changes.
     static final int LIMIT = 8;
     private static final Type<CrewDelta> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("starship", "crew"));
     private static final StreamCodec<FriendlyByteBuf, CrewDelta> CODEC = StreamCodec.of(CrewDelta::write, CrewDelta::read);

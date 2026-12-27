@@ -20,7 +20,7 @@ public final class CabinDamage {
         if (event.stage() < 0) {
             var previous = active.get(event.breaker());
             if (previous != null && previous.cell().equals(event.cell())) active.remove(event.breaker());
-        } else if (active.size() < CrewDelta.LIMIT || active.containsKey(event.breaker()))
+        } else if (!CrewRules.full(active.size()) || active.containsKey(event.breaker()))
             active.put(event.breaker(), event);
         if (event.stage() == BreakDelta.BROKEN)
             active.values().removeIf(other -> other.cell().equals(event.cell()));
