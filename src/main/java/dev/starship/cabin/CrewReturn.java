@@ -64,7 +64,8 @@ public final class CrewReturn {
     }
 
     public static boolean tick(ServerPlayer player) {
-        var pending = CabinColumns.of(player.level()).returning;
+        var columns = CabinColumns.of(player.level());
+        var pending = columns.returning;
         if (pending.isEmpty()) return false;
         var recovery = pending.get(player);
         if (recovery == null) return false;
@@ -78,7 +79,9 @@ public final class CrewReturn {
         if (tag.hasUUID("ship") && recovery.ship.equals(tag.getUUID("ship")) && eligible(player, tag)
                 && !player.isPassenger() && level.getGameTime() < recovery.until && recovery.close(player)) {
             var entity = level.getEntity(recovery.ship);
-            if (entity == null) {
+            // The previous connection can still own a seat until the ship's next tick.
+            // Reuse the bounded login wait so normal departure releases its pilot and slot first.
+            if (entity == null || columns.occupants.get(player.getUUID()) == entity) {
                 // The client is still running vanilla gravity. Correct only a small vertical fall.
                 // A walk, an external teleport or a dimension change must end the wait.
                 recovery.hold(player);
