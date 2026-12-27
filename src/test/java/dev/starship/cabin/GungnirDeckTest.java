@@ -19,7 +19,7 @@ class GungnirDeckTest {
     private final CabinPlan plan = CabinPlan.GUNGNIR;
     private final Deck deck = new Deck(plan.size, plan.opening);
 
-    GungnirDeckTest() { GungnirDeck.install(deck); }
+    GungnirDeckTest() { plan.install(deck); }
 
     @Test void meshAndSkinArePaired() throws Exception {
         try (var mesh = getClass().getResourceAsStream("/assets/starship/models/gungnir.bin.gz");

@@ -164,8 +164,7 @@ public final class DockIndex {
             var size = ship.plan().size;
             if (Math.abs(at.x()) >= size.halfWidth() || Math.abs(at.z()) >= size.halfLength()
                     || at.y() < -1e-6 || at.y() >= size.height()) continue;
-            if (ship.plan() == CabinPlan.GUNGNIR && !GungnirDeck.inside(at)) continue;
-            if (ship.plan() == CabinPlan.DAYLIGHT && DaylightDeck.contact(at, ship.hatchOpen()) == null) continue;
+            if (!ship.plan().admitsContact(at, ship.hatchOpen())) continue;
             if (LooseCargo.supported(entity)) {
                 if (!LooseCargo.aboard(entity)) ship.drops.accept(entity, at, false);
                 return;

@@ -5,12 +5,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.starship.cabin.CabinEntity;
-import dev.starship.cabin.CabinPlan;
 import dev.starship.cabin.GroundPacket;
 import dev.starship.cabin.NavMode;
 import dev.starship.cabin.ShipDescent;
-import dev.starship.core.design.DaylightSpec;
-import dev.starship.core.design.GungnirSpec;
 import dev.starship.core.geometry.Pose;
 import dev.starship.cruise.CruiseCourse;
 import dev.starship.cruise.SurfaceTile;
@@ -185,8 +182,7 @@ final class FlightGround {
         var at = ship.navigationPose();
         var mode = ship.navigation();
         if (mode == NavMode.MANUAL) {
-            var spec = ship.plan() == CabinPlan.DAYLIGHT ? DaylightSpec.INSTANCE : GungnirSpec.INSTANCE;
-            motion.observe(at, ship.bow(), spec.limits());
+            motion.observe(at, ship.bow(), ship.plan().spec().limits());
         } else motion.clearManual();
         motion.remaining(mode.cruise() ? ship.navigationRange() : -1);
         boolean flying = mode.overflight();

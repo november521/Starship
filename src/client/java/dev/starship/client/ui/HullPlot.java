@@ -4,8 +4,7 @@ import static dev.starship.client.ui.Console.*;
 
 import dev.starship.cabin.CabinPlan;
 import dev.starship.cabin.GungnirDeck;
-import dev.starship.core.design.DaylightSpec;
-import dev.starship.core.design.GungnirSpec;
+import dev.starship.core.design.ShipSpec;
 import dev.starship.core.geometry.Box;
 import dev.starship.core.geometry.Point;
 import java.util.ArrayList;
@@ -19,10 +18,12 @@ public final class HullPlot {
     private final Rect chart;
     private final double scale;
     private final boolean gungnir;
+    private final ShipSpec spec;
 
     public HullPlot(Rect box, CabinPlan plan) {
         gungnir=plan==CabinPlan.GUNGNIR;
-        var hull=(gungnir?GungnirSpec.INSTANCE:DaylightSpec.INSTANCE).hull();
+        spec = plan.spec();
+        var hull = spec.hull();
         var roof=plan.roof();
         int w=box.w()-10;
         scale=(w-8)/(hull.maxZ()-hull.minZ());
@@ -69,7 +70,7 @@ public final class HullPlot {
         for (Run r : rows) ui.fill(r.x, r.y, r.width, 1, r.color);
         int room = gungnir ? GungnirDeck.room(feet) : 0;
         if (room >= 0) {
-            var deck = (gungnir ? GungnirSpec.INSTANCE : DaylightSpec.INSTANCE).decks().get(room);
+            var deck = spec.decks().get(room);
             deckArea(ui, deck.walkingArea(), 0xff155688);
             deckArea(ui, deck.aisle(), 0xff388fbc);
             for (Box item : deck.furniture()) deckArea(ui, item, 0xff92e4ff);

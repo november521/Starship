@@ -19,7 +19,7 @@ class DaylightDeckTest {
     private final CabinPlan plan = CabinPlan.DAYLIGHT;
     private final Deck deck = new Deck(plan.size, plan.opening);
 
-    DaylightDeckTest() { DaylightDeck.install(deck); }
+    DaylightDeckTest() { plan.install(deck); }
 
     private static ArrayList<Box> query(Box area, boolean open) {
         var boxes = new ArrayList<Box>();
@@ -68,9 +68,11 @@ class DaylightDeckTest {
         DaylightDeck.hatch(deck, false);
         assertFalse(deck.fits(sill));
         assertNull(DaylightDeck.contact(sill, false));
+        assertFalse(plan.admitsContact(sill, false));
         DaylightDeck.hatch(deck, true);
         assertTrue(deck.fits(sill));
         assertEquals(sill, DaylightDeck.contact(sill, true));
+        assertTrue(plan.admitsContact(sill, true));
         assertFalse(DaylightDeck.outside(sill));
         var leaving = new Point(4.08, 0, -11);
         assertTrue(DaylightDeck.outside(leaving));
