@@ -649,16 +649,17 @@ public final class CabinEntity extends Entity {
                     box -> crew.values().stream().anyMatch(m -> m.body.bounds().intersects(box)));
         }
         if (entry == null) return false;
-        if (pilot == null && !plan().exterior()) pilot = p.getUUID();
+        boolean requestHelm = !plan().exterior();
         Member m = new Member(p, entry);
         if (saved != null) {
             var stored = p.getPersistentData().getCompound(SESSION);
-            if (!plan().starship() && pilot == null && ShipAccess.operate(p) && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) pilot = p.getUUID();
+            if (!plan().starship() && !requestHelm && pilot == null && ShipAccess.operate(p)
+                    && stored.getBoolean("Pilot") && p.getUUID().equals(owner)) requestHelm = true;
             float yaw = stored.getFloat("Yaw"), pitch = stored.getFloat("Pitch");
             if (Float.isFinite(yaw)) m.yaw = Mth.wrapDegrees(yaw);
             if (Math.abs(pitch) <= 90) m.pitch = pitch;
         }
-        return attach(m, Placement.RELOCATE);
+        return attach(m, Placement.RELOCATE, requestHelm);
     }
 
     boolean freePad(Point at) { return freePad(at, false); }
@@ -689,7 +690,7 @@ public final class CabinEntity extends Entity {
         var m = new Member(p, body);
         m.yaw = Mth.wrapDegrees(p.getYRot() - heading());
         m.pitch = p.getXRot();
-        if (!attach(m, Placement.KEEP_LOOK)) return false;
+        if (!attach(m, Placement.KEEP_LOOK, false)) return false;
         if (p.getAbilities().flying) {
             p.getAbilities().flying = false;
             p.onUpdateAbilities();
@@ -749,10 +750,10 @@ public final class CabinEntity extends Entity {
         var member = new Member(p, body);
         member.yaw = Mth.wrapDegrees(p.getYRot() - heading());
         member.pitch = p.getXRot();
-        return attach(member, Placement.RELOCATE);
+        return attach(member, Placement.RELOCATE, false);
     }
 
-    private boolean attach(Member m, Placement placement) {
+    private boolean attach(Member m, Placement placement, boolean requestHelm) {
         var p = m.player;
         // Reserve an address, not a column. Flying in an empty hangar still needs zero chunks.
         int slot = RoomIndex.get(p.serverLevel()).allocate(getUUID());
@@ -762,6 +763,8 @@ public final class CabinEntity extends Entity {
         m.body.surfaces(new CabinFooting(interior, p));
         crew.put(p.getUUID(), m);
         CabinColumns.of(level()).occupants.put(p.getUUID(), this);
+        // A failed room reservation must not leave an absent player at the G0 helm.
+        if (requestHelm && pilot == null) pilot = p.getUUID();
         if (placement != Placement.KEEP_LOOK || p.containerMenu != p.inventoryMenu) p.closeContainer();
         publishCrew(true);
         project(m, placement);
